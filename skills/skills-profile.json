@@ -1,0 +1,106 @@
+{
+  "version": "1.1",
+  "profile": "linux_cpp_python_engineer",
+  "description": "Recommended skills for Linux/C++/Python development",
+  "scope": "global",
+  "skills": [
+    {
+      "name": "debug-expert",
+      "category": "debug",
+      "priority": 1,
+      "enabled": true,
+      "description": "Core Dump, GDB, Crash, Segfault analysis"
+    },
+    {
+      "name": "bug-investigator",
+      "category": "debug",
+      "priority": 2,
+      "enabled": true,
+      "description": "Systematic bug investigation and root cause analysis"
+    },
+    {
+      "name": "cpp-code-review",
+      "category": "review",
+      "priority": 3,
+      "enabled": true,
+      "description": "C/C++ memory, thread safety, RAII, resource management"
+    },
+    {
+      "name": "linux-performance",
+      "category": "performance",
+      "priority": 4,
+      "enabled": true,
+      "description": "perf, strace, flamegraph, runtime profiling and code-level performance review"
+    },
+    {
+      "name": "software-architect",
+      "category": "architecture",
+      "priority": 5,
+      "enabled": true,
+      "description": "System design, module decomposition, architecture review and trade-off analysis"
+    },
+    {
+      "name": "refactoring-expert",
+      "category": "architecture",
+      "priority": 6,
+      "enabled": true,
+      "description": "Code refactoring and maintainability improvement"
+    },
+    {
+      "name": "python-expert",
+      "category": "python",
+      "priority": 7,
+      "enabled": true,
+      "description": "Python engineering, asyncio, threading"
+    },
+    {
+      "name": "task-planner",
+      "category": "workflow",
+      "priority": 8,
+      "enabled": true,
+      "description": "Task breakdown and implementation planning"
+    },
+    {
+      "name": "context-manager",
+      "category": "workflow",
+      "priority": 9,
+      "enabled": true,
+      "description": "Long conversation context management and state summarization"
+    },
+    {
+      "name": "safety-checker",
+      "category": "safety",
+      "priority": 10,
+      "enabled": true,
+      "description": "Quick safety scan for Python/scripts and cross-language resource safety"
+    },
+    {
+      "name": "code-reviewer",
+      "category": "review",
+      "priority": 11,
+      "enabled": false,
+      "description": "General code review for correctness, readability, and maintainability"
+    },
+    {
+      "name": "git-review",
+      "category": "git",
+      "priority": 12,
+      "enabled": false,
+      "description": "Commit analysis and PR review"
+    },
+    {
+      "name": "security-review",
+      "category": "security",
+      "priority": 13,
+      "enabled": false,
+      "description": "Security audit and vulnerability review"
+    },
+    {
+      "name": "test-generator",
+      "category": "testing",
+      "priority": 14,
+      "enabled": false,
+      "description": "Test generation, test strategy design, and coverage review"
+    }
+  ]
+}
