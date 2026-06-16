@@ -1,3 +1,8 @@
 ﻿# Knowledge
 
-存放项目/团队知识库，供 Agent 或 Skills 引用。
+Reserved for project-specific notes.
+
+OS architecture is documented in:
+
+- [../os/README.md](../os/README.md)
+- [../README.md](../README.md)

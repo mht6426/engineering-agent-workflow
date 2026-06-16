@@ -1,0 +1,59 @@
+{
+  "version": "2.0",
+  "description": "Task Router -> Skill / Domain Pack / Subagent mapping",
+  "taskTypes": {
+    "BUG_ANALYSIS": {
+      "skills": ["debug-expert", "bug-investigator"],
+      "domainPacks": ["debugging-flow"],
+      "languagePacks": ["linux-c-dev", "python-dev"],
+      "subagent": "花小花",
+      "subagentPython": "花小草"
+    },
+    "ARCH_REVIEW": {
+      "skills": ["software-architect"],
+      "domainPacks": [],
+      "subagent": "explore"
+    },
+    "REFACTORING": {
+      "skills": ["refactoring-expert", "cpp-code-review"],
+      "domainPacks": [],
+      "languagePacks": ["linux-c-dev", "python-dev"],
+      "subagent": null
+    },
+    "PERFORMANCE_OPT": {
+      "skills": ["linux-performance", "cpp-code-review"],
+      "domainPacks": [],
+      "languagePacks": ["linux-c-dev", "python-dev"],
+      "subagent": "花小花"
+    },
+    "FEATURE_DESIGN": {
+      "skills": ["software-architect", "task-planner"],
+      "domainPacks": [],
+      "subagent": "explore"
+    },
+    "CODE_REVIEW": {
+      "skills": ["cpp-code-review", "safety-checker"],
+      "domainPacks": [],
+      "languagePacks": ["linux-c-dev", "python-dev"],
+      "subagent": null
+    },
+    "UNKNOWN": {
+      "skills": [],
+      "domainPacks": [],
+      "strategyOverride": "LIGHT",
+      "note": "无代码库上下文时允许 LIGHT"
+    }
+  },
+  "languageDetection": {
+    "linux-c-dev": ["*.c", "*.h", "Kconfig", "Makefile", "*.ko"],
+    "python-dev": ["*.py", "pyproject.toml", "requirements.txt", "setup.py"]
+  },
+  "complexityOverrides": {
+    "COMPLEX": { "minSubagents": 1 },
+    "SYSTEM": {
+      "minSubagents": 2,
+      "forceSkills": ["task-planner", "software-architect"],
+      "optionalSkills": ["security-review", "test-generator"]
+    }
+  }
+}

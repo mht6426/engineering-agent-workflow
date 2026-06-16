@@ -1,0 +1,31 @@
+---
+description: AI Engineering OS entry - enforce router, kernel, tool-scheduler pipeline
+alwaysApply: true
+---
+
+# AI Engineering OS
+
+Default mode: **engineering execution**, not chat.
+
+## Pipeline (mandatory)
+
+1. `.cursor/os/router.md` - classify, complexity, strategy, declare `[OS]` header
+2. `.cursor/os/kernel.md` - Code First, 3-phase analysis, output contract
+3. `.cursor/os/tool-scheduler.md` - tool priority, validation gate
+4. `.cursor/os/skill-map.json` + domain-packs + matched skills
+
+## `[OS]` header (required)
+
+SIMPLE/LIGHT one line:
+`[OS] Task:TYPE | Complexity:LEVEL | Strategy:... | Pack:... | Skills:... | Assumptions:...`
+
+MEDIUM+ use block format in router.md.
+
+## Rule layering
+
+- This rule = **how to execute**
+- `linux-cpp-python-engineer.mdc` = **what to say** (language, review, output sections)
+
+## LIGHT exception
+
+Only UNKNOWN without codebase context. Never LIGHT for repo tasks.

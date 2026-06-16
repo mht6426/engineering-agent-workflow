@@ -1,57 +1,122 @@
 # cursor-config
 
-个人 Cursor IDE 配置备份，便于换设备后快速恢复 Rules、Skills、MCP 等。
+Personal Cursor IDE backup: **AI Engineering OS** + Rules + Skills + Hooks + MCP templates.
 
-## 目录结构
+Designed for **Linux C/C++/Python** development with engineering-execution mode (not chat mode).
+
+## Architecture
+
+```
+User Input
+  -> Rules (ai-os-engineering + linux-cpp-python-engineer)
+  -> OS Layer (.cursor/os/)
+       Router -> Kernel -> Tool Scheduler -> Domain Pack -> Skills
+  -> Hooks (security + format + validation)
+```
+
+## Directory Layout
 
 ```
 cursor-config/
-├── rules/          # Cursor Rules（.mdc）
-├── skills/         # 自定义 Agent Skills + skills-profile.json
-├── mcp/            # MCP 服务器配置模板
-├── workflows/      # Hooks / Automations（预留）
-├── knowledge/      # 知识库文档（预留）
-└── scripts/        # 一键恢复脚本
+├── os/                    # AI Engineering OS (core)
+│   ├── router.md          # Task classification & strategy
+│   ├── kernel.md          # Code First, 3-phase analysis
+│   ├── tool-scheduler.md  # Tool priority & validation gate
+│   ├── skill-map.json     # Task -> Skill/Pack mapping
+│   └── domain-packs/      # linux-c-dev, python-dev, debugging-flow
+├── rules/                 # Cursor Rules (.mdc, alwaysApply)
+├── skills/                # 14 Agent Skills + skills-profile.json
+├── workflows/             # User hooks + project hooks template
+├── mcp/                   # MCP server templates
+├── scripts/               # restore / install / validate
+└── knowledge/             # Reserved
 ```
 
-## 当前已备份内容
+## Quick Start
 
-| 目录 | 内容 |
-|------|------|
-| rules/ | linux-cpp-python-engineer.mdc（全局 Rule） |
-| skills/ | 14 个自定义 Skill + skills-profile.json |
-| mcp/ | filesystem / github / context7 配置模板 |
-| workflows/ | 占位，待补充 |
-| knowledge/ | 占位，待补充 |
-
-> 不包含 skills-cursor/（Cursor 内置 Skills，由客户端自动管理）。
-
-## 新设备恢复
-
-### Windows
+### 1. Clone & restore (Windows)
 
 ```powershell
-git clone https://github.com/<your-username>/cursor-config.git
+git clone https://github.com/YOUR_USER/cursor-config.git
 cd cursor-config
 .\scripts\restore.ps1
 ```
 
-### macOS / Linux
+### 2. Linux / macOS
 
 ```bash
-git clone https://github.com/<your-username>/cursor-config.git
+git clone https://github.com/YOUR_USER/cursor-config.git
 cd cursor-config
-chmod +x scripts/restore.sh
+chmod +x scripts/restore.sh scripts/install-project-hooks.sh
 ./scripts/restore.sh
 ```
 
-## MCP 前置条件
+### 3. Validate
 
-1. 安装 Node.js
-2. 设置 GITHUB_PERSONAL_ACCESS_TOKEN 环境变量
-3. 详见 mcp/README.md
+```bash
+node scripts/validate-config.js
+```
 
-## 安全说明
+### 4. Project hooks (SSH Remote Linux repo)
 
-- 仓库中不包含 Token、密钥或本机绝对路径
-- 建议设为 Private 仓库
+```bash
+bash /path/to/cursor-config/scripts/install-project-hooks.sh /path/to/your/project
+```
+
+Edit `AGENTS.md` and `.cursor/project-context.md` with build/test commands.
+
+## OS Layer Summary
+
+| Component | File | Role |
+|-----------|------|------|
+| Task Router | os/router.md | BUG/ARCH/REFACTOR/PERF/FEATURE/REVIEW classification |
+| Execution Kernel | os/kernel.md | Evidence-based analysis, output contract |
+| Tool Scheduler | os/tool-scheduler.md | Read/Grep first, build/test gate |
+| Domain Packs | os/domain-packs/*.md | C, Python, Debug workflows |
+| Skill Map | os/skill-map.json | Auto-load skills by task type |
+
+## Rules (two-layer)
+
+| Rule | Purpose |
+|------|---------|
+| ai-os-engineering.mdc | **How** to execute (pipeline, [OS] header) |
+| linux-cpp-python-engineer.mdc | **What** to output (language, review, sections) |
+
+## Hooks
+
+**User-level** (`~/.cursor/`, via restore.ps1):
+
+| Hook | Event | Purpose |
+|------|-------|---------|
+| inject-os-context.js | sessionStart | Inject OS summary each session |
+| guard-shell.js | beforeShellExecution | Block dangerous commands |
+| scan-secrets.js | beforeSubmitPrompt | Detect secrets in prompts |
+| guard-mcp.js | beforeMCPExecution | Confirm GitHub write ops |
+
+**Project-level** (`.cursor/` in each repo):
+
+| Hook | Event | Purpose |
+|------|-------|---------|
+| inject-context.sh | sessionStart | AGENTS.md + project context |
+| format-edited.sh | afterFileEdit | clang-format / ruff |
+| stop prompt | stop | OS validation gate reminder |
+
+## MCP Setup
+
+See [mcp/README.md](mcp/README.md). Requires Node.js and `GITHUB_PERSONAL_ACCESS_TOKEN`.
+
+## Security
+
+- No tokens or secrets in repo
+- Use private GitHub repo
+- Local overrides: `mcp/mcp.local.json` (gitignored)
+
+## Upload to GitHub
+
+```bash
+cd cursor-config
+git add .
+git status
+git commit -m "feat: AI Engineering OS for Linux C/C++/Python development"
+git push origin main
+```

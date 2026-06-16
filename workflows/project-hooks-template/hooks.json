@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": ".cursor/hooks/inject-context.sh",
+        "timeout": 5
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": ".cursor/hooks/format-edited.sh",
+        "matcher": "Write",
+        "timeout": 15
+      }
+    ],
+    "stop": [
+      {
+        "type": "prompt",
+        "prompt": "Check OS tool-scheduler validation gate: 1) build/test run or reason given; 2) [OS] header was declared; 3) resource/error paths handled; 4) minimal diff. If incomplete, return followup_message. Input: $ARGUMENTS",
+        "timeout": 15,
+        "loop_limit": 1
+      }
+    ]
+  }
+}

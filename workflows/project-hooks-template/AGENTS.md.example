@@ -1,0 +1,30 @@
+# Project Agent Guide
+
+Engineering execution mode (AI Engineering OS).
+
+## Build
+
+```bash
+# fill in project build command
+make
+```
+
+## Test
+
+```bash
+# fill in test command
+make test
+```
+
+## Modules
+
+<!-- main modules, entry points, key headers -->
+
+## Debug
+
+<!-- core dump, common targets, logging -->
+
+## Constraints
+
+- minimal diff
+- build + test after changes

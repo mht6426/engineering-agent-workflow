@@ -1,4 +1,4 @@
-﻿.env
+.env
 .env.*
 *.pem
 *.key
@@ -7,3 +7,6 @@ secrets/
 mcp/mcp.local.json
 .DS_Store
 Thumbs.db
+
+# Duplicate of rules/ - use rules/ as source of truth
+.cursor/
