@@ -4,6 +4,17 @@
 
 ---
 
+## 0. 四大执行原则（V2）
+
+1. **Evidence First** — 结论必须基于 Read/Grep/Shell 证据
+2. **Code First** — 先读代码再下结论，禁止无证据猜测
+3. **Context First** — Workflow 执行前必须先完成 Context Builder 收集
+4. **Verification Required** — 最终输出前必须执行 Verification 层检查
+
+**Build Success != Verification Success** — 编译通过不等于任务完成。
+
+---
+
 ## 1. 禁止直接回答
 
 先完成 Router 声明。信息不足 → 显式假设。
@@ -44,6 +55,16 @@ SYSTEM 额外：设计文档（背景、模块、接口、风险回滚、分阶�
 - 未验证即声称完成
 - COMPLEX+ 跳过 subagent
 
-## 6. Gate
+## 6. Gate（V2 流水线）
 
-Router → 读源码 → 三段分析 → 方案 → 实施 → 验证
+```
+Router
+  → Context Builder（context/*.md）
+  → Workflow（workflows/*.md）
+  → Tools / MCP（tool-scheduler.md）
+  → Verification（verification/*.md）
+  → Output
+```
+
+Context 不充分时优先收集，禁止跳过 Context 直接执行 Workflow。
+Verification 未通过时禁止声明任务完成。

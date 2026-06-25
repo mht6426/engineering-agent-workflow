@@ -1,8 +1,23 @@
 # Tool Scheduler Policy
 
+工具选择由 **Workflow 要求驱动**（见 workflows/*.md Tool Usage Strategy）。
+以下为默认优先级，Workflow 可覆盖顺序。
+
 ---
 
-## P0 上下文（代码任务第一步）
+## Workflow 驱动示例
+
+| Workflow | 工具顺序 |
+|----------|----------|
+| Bug Analysis | Read → Grep → Trace(Shell) → Modify → Verify |
+| Feature Design | Read → Architecture Analysis → Design → Review |
+| Refactoring | Read → Grep → Baseline Test → Modify → Verify |
+| Performance | Read → Profile(Shell) → Modify → Benchmark |
+| Architecture Review | Read → Glob → Grep → Explore |
+
+---
+
+## P0 上下文（Context Builder 阶段）
 
 Read(.c/.h/.py/Makefile) | Grep(符号/调用) | Glob(找文件)
 
@@ -34,12 +49,18 @@ MCP context7 / github — 与本地源码冲突时以源码为准。
 
 ## 验证 Gate（修改后）
 
+基础检查（所有修改任务）：
+
 - [ ] Read 了所有将改文件
 - [ ] Grep 了关键符号全部引用
 - [ ] build 通过或说明原因
 - [ ] test 已跑或说明缺失
 
-未通过 → 禁止「已完成修复」。
+**Build Success != Verification Success**
+
+build 通过后，还必须执行对应 verification/*.md 全部适用检查项。
+
+未通过 → 禁止「已完成修复」或「已完成优化」。
 
 ## Hooks 协作
 

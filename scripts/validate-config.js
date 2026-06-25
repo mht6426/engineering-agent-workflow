@@ -21,6 +21,25 @@ const required = [
   'workflows/user-hooks/hooks/inject-os-context.js',
   'scripts/restore.ps1',
   'scripts/restore.sh',
+  // V2 layers
+  'workflows/bug-analysis.md',
+  'workflows/architecture-review.md',
+  'workflows/feature-design.md',
+  'workflows/refactoring.md',
+  'workflows/performance-analysis.md',
+  'context/bug-context.md',
+  'context/architecture-context.md',
+  'context/feature-context.md',
+  'context/performance-context.md',
+  'context/refactor-context.md',
+  'verification/bug-fix-verification.md',
+  'verification/architecture-verification.md',
+  'verification/refactor-verification.md',
+  'verification/performance-verification.md',
+  'verification/feature-verification.md',
+  'docs/architecture/current-state.md',
+  'docs/architecture/target-state.md',
+  'docs/migration/v1-to-v2.md',
 ];
 
 let ok = true;

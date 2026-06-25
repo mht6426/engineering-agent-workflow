@@ -1,8 +1,11 @@
 {
-  "version": "2.0",
-  "description": "Task Router -> Skill / Domain Pack / Subagent mapping",
+  "version": "2.1",
+  "description": "Task Router -> Workflow / Context / Verification / Skill / Domain Pack mapping",
   "taskTypes": {
     "BUG_ANALYSIS": {
+      "workflow": "workflows/bug-analysis.md",
+      "context": "context/bug-context.md",
+      "verification": "verification/bug-fix-verification.md",
       "skills": ["debug-expert", "bug-investigator"],
       "domainPacks": ["debugging-flow"],
       "languagePacks": ["linux-c-dev", "python-dev"],
@@ -10,28 +13,43 @@
       "subagentPython": "花小草"
     },
     "ARCH_REVIEW": {
+      "workflow": "workflows/architecture-review.md",
+      "context": "context/architecture-context.md",
+      "verification": "verification/architecture-verification.md",
       "skills": ["software-architect"],
       "domainPacks": [],
       "subagent": "explore"
     },
     "REFACTORING": {
+      "workflow": "workflows/refactoring.md",
+      "context": "context/refactor-context.md",
+      "verification": "verification/refactor-verification.md",
       "skills": ["refactoring-expert", "cpp-code-review"],
       "domainPacks": [],
       "languagePacks": ["linux-c-dev", "python-dev"],
       "subagent": null
     },
     "PERFORMANCE_OPT": {
+      "workflow": "workflows/performance-analysis.md",
+      "context": "context/performance-context.md",
+      "verification": "verification/performance-verification.md",
       "skills": ["linux-performance", "cpp-code-review"],
       "domainPacks": [],
       "languagePacks": ["linux-c-dev", "python-dev"],
       "subagent": "花小花"
     },
     "FEATURE_DESIGN": {
+      "workflow": "workflows/feature-design.md",
+      "context": "context/feature-context.md",
+      "verification": "verification/feature-verification.md",
       "skills": ["software-architect", "task-planner"],
       "domainPacks": [],
       "subagent": "explore"
     },
     "CODE_REVIEW": {
+      "workflow": "workflows/refactoring.md",
+      "context": "context/refactor-context.md",
+      "verification": "verification/refactor-verification.md",
       "skills": ["cpp-code-review", "safety-checker"],
       "domainPacks": [],
       "languagePacks": ["linux-c-dev", "python-dev"],

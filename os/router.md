@@ -51,9 +51,26 @@
 
 ---
 
-## Step 4：Skill 加载
+## Step 4：Workflow 路由（V2）
 
-按 skill-map.json 加载。优先级：**Kernel > Domain Pack > Skill**。
+分类完成后，映射到对应 Workflow、Context、Verification：
+
+| 任务类型 | Workflow | Context | Verification |
+|----------|----------|---------|--------------|
+| BUG_ANALYSIS | workflows/bug-analysis.md | context/bug-context.md | verification/bug-fix-verification.md |
+| ARCH_REVIEW | workflows/architecture-review.md | context/architecture-context.md | verification/architecture-verification.md |
+| FEATURE_DESIGN | workflows/feature-design.md | context/feature-context.md | verification/feature-verification.md |
+| REFACTORING | workflows/refactoring.md | context/refactor-context.md | verification/refactor-verification.md |
+| PERFORMANCE_OPT | workflows/performance-analysis.md | context/performance-context.md | verification/performance-verification.md |
+| CODE_REVIEW | workflows/refactoring.md（审查模式） | context/refactor-context.md | verification/refactor-verification.md |
+
+执行顺序：**Context Builder → Workflow → Tools → Verification**。
+
+---
+
+## Step 5：Skill 加载
+
+按 skill-map.json 加载。Workflow 引用 Skills 作为深度流程补充。优先级：**Kernel > Workflow > Domain Pack > Skill**。
 
 ---
 

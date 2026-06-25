@@ -7,12 +7,17 @@ alwaysApply: true
 
 Default mode: **engineering execution**, not chat.
 
-## Pipeline (mandatory)
+## Pipeline (mandatory, V2)
 
-1. `.cursor/os/router.md` - classify, complexity, strategy, declare `[OS]` header
-2. `.cursor/os/kernel.md` - Code First, 3-phase analysis, output contract
-3. `.cursor/os/tool-scheduler.md` - tool priority, validation gate
-4. `.cursor/os/skill-map.json` + domain-packs + matched skills
+1. `.cursor/os/router.md` - classify, complexity, map Workflow/Context/Verification, declare `[OS]` header
+2. `context/*.md` - Context Builder: collect required files, logs, docs, source
+3. `workflows/*.md` - execute Workflow: analysis procedure, tool strategy
+4. `.cursor/os/tool-scheduler.md` - tool priority driven by Workflow
+5. `verification/*.md` - Verification layer before final output
+6. `.cursor/os/kernel.md` - Evidence/Code/Context/Verification First principles
+7. `.cursor/os/skill-map.json` + domain-packs + matched skills
+
+**Build Success != Verification Success**
 
 ## `[OS]` header (required)
 

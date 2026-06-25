@@ -2,17 +2,20 @@
 
 Linux C / C++ / Python 工程执行操作系统。默认模式：**工程执行**，非聊天。
 
-## 流水线
+## 流水线（V2）
 
 ```
-Input -> Router -> Kernel -> Tool Scheduler -> Domain Pack -> Skills -> Output
+Input -> Router -> Context Builder -> Workflow -> Tool Scheduler -> Verification -> Output
 ```
 
 | 阶段 | 文件 | 职责 |
 |------|------|------|
-| Router | router.md | 分类、复杂度、策略、Skill 加载 |
-| Kernel | kernel.md | Code First、三段分析、输出契约 |
-| Tool Scheduler | tool-scheduler.md | 工具优先级、验证 Gate |
+| Router | router.md | 分类、复杂度、Workflow 路由、Skill 加载 |
+| Context | context/*.md | 结构化上下文收集 |
+| Workflow | workflows/*.md | 显式工程工作流 |
+| Kernel | kernel.md | Evidence/Code/Context/Verification First |
+| Tool Scheduler | tool-scheduler.md | Workflow 驱动工具优先级 |
+| Verification | verification/*.md | 独立验证层 |
 | Domain Pack | domain-packs/*.md | C / Python / Debug 专项 |
 | Skills | skill-map.json + skills/ | 按需深度流程 |
 

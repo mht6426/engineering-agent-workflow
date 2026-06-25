@@ -1,35 +1,43 @@
 # cursor-config
 
-Personal Cursor IDE backup: **AI Engineering OS** + Rules + Skills + Hooks + MCP templates.
+Personal Cursor IDE backup: **Engineering Agent Workflow** repository with AI Engineering OS + Rules + Skills + Hooks + MCP templates.
 
 Designed for **Linux C/C++/Python** development with engineering-execution mode (not chat mode).
 
-## Architecture
+## Architecture (V2)
 
 ```
-User Input
-  -> Rules (ai-os-engineering + linux-cpp-python-engineer)
-  -> OS Layer (.cursor/os/)
-       Router -> Kernel -> Tool Scheduler -> Domain Pack -> Skills
-  -> Hooks (security + format + validation)
+Task
+  -> Router (os/router.md)
+  -> Context Builder (context/*.md)
+  -> Workflow (workflows/*.md)
+  -> Tools / MCP (os/tool-scheduler.md)
+  -> Verification (verification/*.md)
+  -> Output
 ```
+
+Rules and Hooks provide constraints and runtime guards.
 
 ## Directory Layout
 
 ```
 cursor-config/
 ├── os/                    # AI Engineering OS (core)
-│   ├── router.md          # Task classification & strategy
-│   ├── kernel.md          # Code First, 3-phase analysis
-│   ├── tool-scheduler.md  # Tool priority & validation gate
-│   ├── skill-map.json     # Task -> Skill/Pack mapping
+│   ├── router.md          # Task classification & Workflow routing
+│   ├── kernel.md          # Evidence/Code/Context/Verification First
+│   ├── tool-scheduler.md  # Workflow-driven tool priority
+│   ├── skill-map.json     # Task -> Skill/Pack/Workflow mapping
 │   └── domain-packs/      # linux-c-dev, python-dev, debugging-flow
+├── context/               # Context Builder layer (V2)
+├── workflows/             # Workflow definitions + Hooks templates
+├── verification/          # Verification layer (V2)
+├── docs/                  # Architecture & migration docs
+│   ├── architecture/      # current-state.md, target-state.md
+│   └── migration/         # v1-to-v2.md
 ├── rules/                 # Cursor Rules (.mdc, alwaysApply)
 ├── skills/                # 14 Agent Skills + skills-profile.json
-├── workflows/             # User hooks + project hooks template
 ├── mcp/                   # MCP server templates
-├── scripts/               # restore / install / validate
-└── knowledge/             # Reserved
+└── scripts/               # restore / install / validate
 ```
 
 ## Quick Start
@@ -65,14 +73,17 @@ bash /path/to/cursor-config/scripts/install-project-hooks.sh /path/to/your/proje
 
 Edit `AGENTS.md` and `.cursor/project-context.md` with build/test commands.
 
-## OS Layer Summary
+## OS Layer Summary (V2)
 
 | Component | File | Role |
 |-----------|------|------|
-| Task Router | os/router.md | BUG/ARCH/REFACTOR/PERF/FEATURE/REVIEW classification |
-| Execution Kernel | os/kernel.md | Evidence-based analysis, output contract |
-| Tool Scheduler | os/tool-scheduler.md | Read/Grep first, build/test gate |
-| Domain Packs | os/domain-packs/*.md | C, Python, Debug workflows |
+| Task Router | os/router.md | Classification & Workflow routing |
+| Context Builder | context/*.md | Structured context collection |
+| Workflows | workflows/*.md | Explicit engineering workflows |
+| Execution Kernel | os/kernel.md | Evidence/Code/Context/Verification First |
+| Tool Scheduler | os/tool-scheduler.md | Workflow-driven tool priority |
+| Verification | verification/*.md | Independent verification layer |
+| Domain Packs | os/domain-packs/*.md | C, Python, Debug specializations |
 | Skill Map | os/skill-map.json | Auto-load skills by task type |
 
 ## Rules (two-layer)
