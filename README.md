@@ -32,7 +32,12 @@ extras/                与工程无关的个人配置，不参与安装
 
 ## 安装
 
+需要 Node.js >= 18，无第三方依赖。
+
 ```bash
+git clone https://github.com/mht6426/engineering-agent-workflow.git
+cd engineering-agent-workflow
+
 # Cursor 用户级（Rules / Subagents / Hooks / Skills）
 node scripts/install.js --platform cursor --target user --prune
 
