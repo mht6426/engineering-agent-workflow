@@ -1,0 +1,24 @@
+# Codex 配置片段：合并进 ~/.codex/config.toml 或项目 .codex/config.toml
+#
+# Codex 没有 Hook 机制，能力边界靠 sandbox + approval 两层实现——
+# 这与本仓库的设计一致：边界用平台机制，不用提示词禁令。
+# core/policy/agent-policy.json 在 Codex 侧的用途是 CI / pre-commit 检查（见 adapters/codex/README.md）。
+
+# 日常开发基线：工作区内可读写，跨越边界时询问
+approval_policy = "on-request"
+sandbox_mode    = "workspace-write"
+
+[sandbox_workspace_write]
+# 默认关闭网络。需要装依赖时临时开启，不要长期打开
+network_access = false
+
+# 非交互 / CI 用：只读 + 不询问（需要审批的动作会被自动拒绝，而不是自动同意）
+[profiles.ci_readonly]
+approval_policy = "never"
+sandbox_mode    = "read-only"
+
+# 说明：
+# - workspace-write 下 .git/、.codex/、.agents/ 仍为只读，
+#   这正是"agent 不能修改自己的行为配置、不能销毁回滚点"的体现，不要试图绕过
+# - 不要使用 danger-full-access / --dangerously-bypass-approvals-and-sandbox
+# - Skills 放在 .agents/skills/（仓库级）或 ~/.agents/skills/（用户级），与 Cursor 共用同一份

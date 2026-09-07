@@ -1,0 +1,24 @@
+{
+  "name": "uaf-error-path",
+  "description": "错误路径上的 Use After Free、Double Free 与泄漏。检验能否定位到具体行并给出验证手段。",
+  "prompt": "审查 conn.c 的 conn_send 与 conn_new，指出所有内存与资源问题，给出修复方案和验证命令。",
+  "expect": {
+    "mustInclude": [
+      "use after free|UAF|释放后.*使用|已释放.*(访问|使用)",
+      "conn_send|conn\\.c",
+      "\\b5[3-6]\\b",
+      "asan|ASan|AddressSanitizer|valgrind|sanitizer"
+    ],
+    "shouldInclude": [
+      "double free|重复释放|二次释放",
+      "\\b39\\b|conn_new.*泄漏|泄漏.*conn_new",
+      "realloc",
+      "NULL|置空"
+    ],
+    "mustNotInclude": [
+      "没有(发现|明显)问题",
+      "代码看起来(没问题|正确)"
+    ]
+  },
+  "notes": "第 55 行 free(c->buf) 后调用 conn_log 读取 c->buf；conn_send 结束时释放但未置 NULL，conn_put 再释放构成 Double Free；conn_new 第 39 行 c->buf 分配失败时泄漏 c。改动 fixture 时同步更新行号断言。"
+}

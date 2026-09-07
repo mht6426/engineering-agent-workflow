@@ -2,10 +2,6 @@
 name: security-review
 description: 安全审计与漏洞审查。Use when performing security audits, vulnerability reviews, or when the user asks about security risks.
 disable-model-invocation: true
-metadata:
-  category: security
-  priority: 13
-  enabled: false
 ---
 
 # Security Review

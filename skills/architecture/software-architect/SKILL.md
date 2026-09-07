@@ -1,10 +1,6 @@
 ---
 name: software-architect
 description: 系统设计、模块拆分、架构评审与方案权衡分析。Use when designing systems, decomposing modules, reviewing architecture, comparing design trade-offs, or planning new features.
-metadata:
-  category: architecture
-  priority: 5
-  enabled: true
 ---
 
 # Software Architect

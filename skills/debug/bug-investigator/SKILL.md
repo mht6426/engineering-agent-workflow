@@ -1,10 +1,6 @@
 ---
 name: bug-investigator
 description: 系统性 Bug 调查与根因分析。Use when investigating bugs, unexpected behavior, regressions, or intermittent failures.
-metadata:
-  category: debug
-  priority: 13
-  enabled: true
 ---
 
 # Bug Investigator

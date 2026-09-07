@@ -1,10 +1,6 @@
 ---
 name: refactoring-expert
 description: 代码重构与可维护性提升。Use when refactoring code, improving maintainability, reducing technical debt, or cleaning up legacy code.
-metadata:
-  category: architecture
-  priority: 5
-  enabled: true
 ---
 
 # Refactoring Expert

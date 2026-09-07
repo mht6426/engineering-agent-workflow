@@ -1,0 +1,52 @@
+# Project Agent Guide
+
+<!-- 本文件描述**这个仓库的事实**：怎么构建、怎么测试、目录地图、已知坑。
+     通用工程行为契约在下面的受管理块里，由 engineering-agent-workflow 维护，请勿手改。 -->
+
+## Build
+
+```bash
+# TODO: 换成真实命令
+make -j$(nproc)
+```
+
+## Test
+
+```bash
+# TODO: 换成真实命令
+make test
+# 或: ctest --output-on-failure / pytest -x
+```
+
+## Lint / Format
+
+```bash
+# TODO: clang-format -i / ruff check / clang-tidy
+```
+
+## 目录地图
+
+| 路径 | 职责 |
+|------|------|
+| `src/` | TODO |
+| `include/` | TODO |
+| `tests/` | TODO |
+
+## 已知坑
+
+- TODO：容易踩的接口约定、线程模型约束、不能动的兼容层
+
+<!-- managed:engineering-agent-workflow:start -->
+## 工程行为契约
+
+- **Evidence First**：先读源码 / 日志 / trace 再下结论，不臆造文件内容
+- **最小 diff**：只改任务需要的代码，匹配现有风格与接口
+- **先方案后改代码**：非平凡修改先说明思路
+- **Verification Required**：跑上面的 build/test，或说明为什么跑不了。**Build Success ≠ Verification Success**
+- **输出按问题缩放**：简单问题直接答，不套模板、不加流程声明
+
+语言：简体中文，保留 Mutex / RAII / Deadlock / UAF 等术语，不翻译代码标识符。
+
+详细流程按需加载 Skills（`.agents/skills/`）：crash 走 `debug-expert`，bug 调查走 `bug-investigator`，
+C/C++ 审查走 `cpp-code-review`，Python 走 `python-expert`，性能走 `linux-performance`，架构走 `software-architect`。
+<!-- managed:engineering-agent-workflow:end -->

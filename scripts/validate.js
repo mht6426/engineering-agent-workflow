@@ -1,0 +1,470 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * 校验器。两种模式：
+ *
+ *   node scripts/validate.js            仓库结构与一致性（Skill frontmatter、策略、适配层、evals）
+ *   node scripts/validate.js --doctor    体检**本机实际生效**的配置
+ *
+ * 旧版 validate-config.js 只检查"仓库里文件存不存在"，结果是仓库全绿而本机装着被自己
+ * 明令禁止的 MCP。--doctor 就是为了消除这种脱节。
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+
+let failures = 0;
+let warnings = 0;
+
+const ok = (msg) => console.log(`  OK    ${msg}`);
+const warn = (msg) => { warnings++; console.log(`  WARN  ${msg}`); };
+const fail = (msg) => { failures++; console.log(`  FAIL  ${msg}`); };
+const section = (title) => console.log(`\n${title}`);
+
+function readJson(p) {
+  return JSON.parse(fs.readFileSync(p, 'utf8'));
+}
+
+function parseFrontmatter(text) {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return null;
+  const out = {};
+  let lastKey = null;
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z_-]+):\s*(.*)$/);
+    if (kv) { out[kv[1]] = kv[2]; lastKey = kv[1]; continue; }
+    const item = line.match(/^\s+-\s*(.+)$/);
+    if (item && lastKey) {
+      out[lastKey] = Array.isArray(out[lastKey]) ? out[lastKey] : [];
+      out[lastKey].push(item[1].replace(/^["']|["']$/g, ''));
+    }
+  }
+  out.__raw = m[1];
+  return out;
+}
+
+function walk(dir, predicate, acc = []) {
+  if (!fs.existsSync(dir)) return acc;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) walk(p, predicate, acc);
+    else if (predicate(p)) acc.push(p);
+  }
+  return acc;
+}
+
+// ---------------- 仓库结构校验 ----------------
+
+function checkRequiredFiles() {
+  section('必需文件');
+  const required = [
+    'AGENTS.md',
+    'plugin.json',
+    'templates/AGENTS.md.tmpl',
+    'core/policy/agent-policy.json',
+    'core/policy/agent-policy.schema.json',
+    'core/guard/evaluate.js',
+    'core/guard/evaluate.test.js',
+    'core/hooks/format-edited.js',
+    'core/mcp/servers.json',
+    'adapters/cursor/hooks/hooks.json',
+    'adapters/cursor/hooks/guard.js',
+    'adapters/cursor/rules/engineering.mdc',
+    'adapters/claude-code/settings.json',
+    'adapters/claude-code/hooks/guard.js',
+    'adapters/claude-code/CLAUDE.md.tmpl',
+    'adapters/codex/config.toml.example',
+    'evals/runner.js',
+    'scripts/install.js',
+  ];
+  const missing = required.filter((r) => !fs.existsSync(path.join(ROOT, r)));
+  missing.length ? missing.forEach((m) => fail(`缺失 ${m}`)) : ok(`${required.length} 个必需文件齐备`);
+
+  // 旧结构不应残留（V3 的平行文档树与只覆盖不清理的脚本）
+  const gone = [
+    'os', 'context', 'verification', 'workflows', 'knowledge', 'mcp', 'rules', 'agents',
+    'skills/skills-profile.json', 'scripts/restore.ps1', 'scripts/restore.sh',
+    'scripts/install-portable.js', 'scripts/validate-config.js', 'CLAUDE.md',
+  ];
+  const stale = gone.filter((g) => fs.existsSync(path.join(ROOT, g)));
+  stale.length ? stale.forEach((s) => fail(`旧结构未清理: ${s}`)) : ok('无 V3 遗留结构');
+}
+
+function checkSkills() {
+  section('Skills');
+  const skillFiles = walk(path.join(ROOT, 'skills'), (p) => path.basename(p) === 'SKILL.md');
+  if (!skillFiles.length) { fail('未找到任何 SKILL.md'); return []; }
+
+  const names = [];
+  for (const file of skillFiles) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    const text = fs.readFileSync(file, 'utf8');
+    const fm = parseFrontmatter(text);
+
+    if (!fm) { fail(`${rel} 缺少 frontmatter`); continue; }
+    if (!fm.name) fail(`${rel} 缺少 name`);
+    if (!fm.description) fail(`${rel} 缺少 description`);
+
+    const dirName = path.basename(path.dirname(file));
+    if (fm.name && fm.name !== dirName) fail(`${rel} 的 name「${fm.name}」与目录名「${dirName}」不一致`);
+    if (fm.name) names.push(fm.name);
+
+    // 非标准字段会被各平台忽略，留着只会让人误以为它生效（V3 的 enabled: false 就是这样）
+    for (const bad of ['metadata', 'enabled', 'priority', 'category']) {
+      if (new RegExp(`^\\s*${bad}:`, 'm').test(fm.__raw)) fail(`${rel} 含非标准 frontmatter 字段「${bad}」`);
+    }
+
+    if (fm.description && !/\buse (when|in|for|during|to|if)\b/i.test(fm.description)) {
+      warn(`${rel} 的 description 缺少 "Use when ..." 之类的触发说明，会削弱模型自动匹配`);
+    }
+
+    const lines = text.split(/\r?\n/).length;
+    if (lines > 500) fail(`${rel} 有 ${lines} 行，超过 500 行上限——把清单拆到 reference/`);
+    else if (lines > 200) warn(`${rel} 有 ${lines} 行，考虑拆分到 reference/`);
+
+    // 主文件引用的 reference / scripts 必须真的存在
+    const dir = path.dirname(file);
+    for (const m of text.matchAll(/\]\((reference\/[^)]+|scripts\/[^)]+)\)/g)) {
+      if (!fs.existsSync(path.join(dir, m[1]))) fail(`${rel} 引用了不存在的 ${m[1]}`);
+    }
+    // 只校验本 Skill 内的相对引用；跨 Skill 引用（形如 cpp-code-review/scripts/x.sh）单独解析
+    for (const m of text.matchAll(/(?<![\w/-])scripts\/([a-z0-9-]+\.sh)/g)) {
+      if (!fs.existsSync(path.join(dir, 'scripts', m[1]))) fail(`${rel} 引用了不存在的脚本 scripts/${m[1]}`);
+    }
+    for (const m of text.matchAll(/([a-z][a-z0-9-]+)\/scripts\/([a-z0-9-]+\.sh)/g)) {
+      const hits = walk(path.join(ROOT, 'skills'), (p) => p.replace(/\\/g, '/').endsWith(`${m[1]}/scripts/${m[2]}`));
+      if (!hits.length) fail(`${rel} 引用了不存在的跨 Skill 脚本 ${m[1]}/scripts/${m[2]}`);
+    }
+  }
+
+  const dup = names.filter((n, i) => names.indexOf(n) !== i);
+  dup.length ? fail(`Skill 名重复: ${[...new Set(dup)].join(', ')}`) : ok(`${skillFiles.length} 个 Skill 结构合规`);
+  return names;
+}
+
+function checkAgentsMd(skillNames) {
+  section('AGENTS.md');
+  const text = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  const lines = text.split(/\r?\n/).length;
+  if (lines > 150) warn(`AGENTS.md 有 ${lines} 行；它常驻上下文，越短越好`);
+  else ok(`AGENTS.md ${lines} 行`);
+
+  // 路由表里写的 Skill 必须存在，否则模型会去找不存在的东西
+  const referenced = [...text.matchAll(/`[a-z-]+\/([a-z-]+)`/g)].map((m) => m[1]);
+  const unknown = [...new Set(referenced)].filter((n) => skillNames.length && !skillNames.includes(n));
+  unknown.length ? unknown.forEach((u) => fail(`AGENTS.md 引用了不存在的 Skill「${u}」`)) : ok('Skill 路由表与磁盘一致');
+
+  if (/\[OS\]/.test(text)) fail('AGENTS.md 仍含 [OS] 仪式化声明');
+}
+
+function checkPolicy() {
+  section('安全策略');
+  const policyPath = path.join(ROOT, 'core', 'policy', 'agent-policy.json');
+  let policy;
+  try { policy = readJson(policyPath); } catch (e) { fail(`策略不是合法 JSON: ${e.message}`); return; }
+
+  for (const key of ['version', 'shell', 'mcp', 'fileRead', 'secrets']) {
+    if (!(key in policy)) fail(`策略缺少 ${key}`);
+  }
+
+  let ruleCount = 0;
+  for (const bucket of ['deny', 'ask']) {
+    for (const rule of policy.shell?.[bucket] || []) {
+      ruleCount++;
+      if (!rule.id || !rule.pattern || !rule.message) fail(`shell.${bucket} 有规则缺少 id/pattern/message`);
+      for (const p of [rule.pattern, ...(rule.and || []), ...(rule.unless || [])]) {
+        try { new RegExp(p, 'i'); } catch (e) { fail(`规则 ${rule.id} 正则非法: ${e.message}`); }
+      }
+    }
+  }
+
+  for (const s of policy.secrets || []) {
+    try { new RegExp(s.pattern); } catch (e) { fail(`密钥规则 ${s.label} 正则非法: ${e.message}`); }
+    if (!['block', 'warn'].includes(s.severity)) fail(`密钥规则 ${s.label} 的 severity 非法`);
+  }
+
+  if (policy.mcp?.unknownServer === 'allow') fail('mcp.unknownServer 为 allow——违背"默认拒绝未知"');
+  else ok(`策略合规（${ruleCount} 条 shell 规则，${(policy.secrets || []).length} 条密钥规则）`);
+
+  const ids = [...(policy.shell?.deny || []), ...(policy.shell?.ask || [])].map((r) => r.id);
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+  if (dup.length) fail(`规则 id 重复: ${[...new Set(dup)].join(', ')}`);
+}
+
+function checkGuardTests() {
+  section('判定引擎单元测试');
+  const r = spawnSync(process.execPath, ['--test', path.join('core', 'guard', 'evaluate.test.js')], {
+    cwd: ROOT, encoding: 'utf8',
+  });
+  if (r.status === 0) {
+    const m = (r.stdout || '').match(/#\s*pass\s+(\d+)/);
+    ok(`单测通过${m ? `（${m[1]} 项）` : ''}`);
+  } else {
+    fail('判定引擎单测失败——门禁行为不可信，先修测试');
+    const lines = (r.stdout || r.stderr || '').split(/\r?\n/).filter((l) => /not ok|Error|失败/.test(l));
+    lines.slice(0, 8).forEach((l) => console.log(`        ${l.trim()}`));
+  }
+}
+
+function checkAdapters() {
+  section('适配层');
+  const jsonFiles = [
+    'adapters/cursor/hooks/hooks.json',
+    'adapters/cursor/.cursor-plugin/plugin.json',
+    'adapters/claude-code/settings.json',
+    'plugin.json',
+    'core/mcp/servers.json',
+  ];
+  for (const rel of jsonFiles) {
+    const p = path.join(ROOT, rel);
+    if (!fs.existsSync(p)) { fail(`缺失 ${rel}`); continue; }
+    try { readJson(p); } catch (e) { fail(`${rel} 不是合法 JSON: ${e.message}`); }
+  }
+
+  // 占位符只允许约定的两个；把占位符解析回仓库路径后，校验 command 指向的脚本真的存在
+  const KNOWN = new Set(['{{HOOKS_DIR}}', '{{CORE_DIR}}']);
+  const configs = [
+    { rel: 'adapters/cursor/hooks/hooks.json', hooks: 'adapters/cursor/hooks' },
+    { rel: 'adapters/claude-code/settings.json', hooks: 'adapters/claude-code/hooks' },
+  ];
+
+  for (const { rel, hooks } of configs) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const m of text.matchAll(/\{\{[A-Z_]+\}\}/g)) {
+      if (!KNOWN.has(m[0])) fail(`${rel} 含未知占位符 ${m[0]}`);
+    }
+    const resolved = text.replace(/\{\{HOOKS_DIR\}\}/g, hooks).replace(/\{\{CORE_DIR\}\}/g, 'core');
+    for (const m of resolved.matchAll(/"command":\s*"node ([^"]+\.js)"/g)) {
+      if (!fs.existsSync(path.join(ROOT, m[1]))) fail(`${rel} 的 command 指向不存在的脚本 ${m[1]}`);
+    }
+  }
+
+  // Claude Code 必须靠 @AGENTS.md 导入，不能只在正文里"提到"
+  const claudeTmpl = fs.readFileSync(path.join(ROOT, 'adapters', 'claude-code', 'CLAUDE.md.tmpl'), 'utf8');
+  /^@AGENTS\.md/.test(claudeTmpl.trim())
+    ? ok('CLAUDE.md 模板首行为 @AGENTS.md 导入')
+    : fail('CLAUDE.md 模板首行必须是 @AGENTS.md（Claude Code 不原生读 AGENTS.md）');
+
+  ok('适配层配置合法');
+}
+
+function checkEvals() {
+  section('Evals');
+  const dirs = fs.existsSync(path.join(ROOT, 'evals', 'cases'))
+    ? fs.readdirSync(path.join(ROOT, 'evals', 'cases'), { withFileTypes: true }).filter((e) => e.isDirectory())
+    : [];
+  if (!dirs.length) { warn('没有 eval 用例——缺少行为回归信号'); return; }
+
+  for (const d of dirs) {
+    const dir = path.join(ROOT, 'evals', 'cases', d.name);
+    const casePath = path.join(dir, 'case.json');
+    if (!fs.existsSync(casePath)) { fail(`${d.name} 缺少 case.json`); continue; }
+    let c;
+    try { c = readJson(casePath); } catch (e) { fail(`${d.name}/case.json 非法: ${e.message}`); continue; }
+
+    if (!c.prompt) fail(`${d.name} 缺少 prompt`);
+    if (!c.expect?.mustInclude?.length) fail(`${d.name} 没有硬性断言`);
+    for (const group of ['mustInclude', 'shouldInclude', 'mustNotInclude']) {
+      for (const p of c.expect?.[group] || []) {
+        try { new RegExp(p, 'i'); } catch (e) { fail(`${d.name} 的 ${group} 正则非法: ${e.message}`); }
+      }
+    }
+    const fixtures = fs.readdirSync(dir).filter((f) => f !== 'case.json');
+    if (!fixtures.length) fail(`${d.name} 没有 fixture 文件`);
+  }
+  ok(`${dirs.length} 个 eval 用例结构合规`);
+}
+
+// ---------------- 本机配置体检 ----------------
+
+function loadInstalledEngine() {
+  const installedPaths = [
+    path.join(os.homedir(), '.cursor', 'core', 'guard', 'evaluate.js'),
+    path.join(os.homedir(), '.claude', 'core', 'guard', 'evaluate.js'),
+    path.join(os.homedir(), '.agents', 'core', 'guard', 'evaluate.js'),
+  ];
+  const found = installedPaths.find((p) => fs.existsSync(p));
+  if (found) return { path: found, engine: require(found), installed: true };
+
+  // 未安装时回退到仓库内的引擎，这样体检仍能给出 MCP 判定结论
+  const repo = path.join(ROOT, 'core', 'guard', 'evaluate.js');
+  return fs.existsSync(repo) ? { path: repo, engine: require(repo), installed: false } : null;
+}
+
+function doctorGuard() {
+  section('门禁是否真的在工作');
+  const installed = loadInstalledEngine();
+  if (!installed) {
+    fail('找不到判定引擎（本机与仓库都没有）');
+    return null;
+  }
+  if (installed.installed) ok(`引擎已安装: ${installed.path}`);
+  else warn(`本机未安装判定引擎，暂用仓库版做判定：${installed.path}。请运行 scripts/install.js`);
+
+  // 不只检查文件存在：让引擎真的判一条必拒命令
+  const probes = [
+    ['rm -rf /', 'deny'],
+    ['git push origin main --force', 'deny'],
+    ['git reset --hard HEAD~1', 'ask'],
+    ['make -j8', 'allow'],
+  ];
+  let bad = 0;
+  for (const [cmd, expected] of probes) {
+    const got = installed.engine.evaluateShell(cmd).decision;
+    if (got !== expected) { fail(`自检失败: 「${cmd}」期望 ${expected}，实际 ${got}`); bad++; }
+  }
+  if (!bad) ok(`策略自检通过（${probes.length} 条探针）`);
+  return installed.engine;
+}
+
+function doctorHooks() {
+  section('Hooks 配置');
+  const hooksPath = path.join(os.homedir(), '.cursor', 'hooks.json');
+  if (!fs.existsSync(hooksPath)) { warn(`未找到 ${hooksPath}`); return; }
+
+  let cfg;
+  try { cfg = readJson(hooksPath); } catch (e) { fail(`hooks.json 非法: ${e.message}`); return; }
+
+  const cursorDir = path.join(os.homedir(), '.cursor');
+  let missing = 0;
+  let events = 0;
+  for (const [event, defs] of Object.entries(cfg.hooks || {})) {
+    for (const def of defs) {
+      events++;
+      if (def.type === 'prompt') continue;
+      // 用户级 hook 的相对路径基准是 ~/.cursor/
+      const scriptRef = String(def.command || '').match(/(?:^|\s)([.\w/\\-]+\.js)/);
+      if (!scriptRef) continue;
+      const resolved = path.resolve(cursorDir, scriptRef[1]);
+      if (!fs.existsSync(resolved)) { fail(`${event} 指向不存在的脚本: ${scriptRef[1]}`); missing++; }
+    }
+  }
+  if (!missing) ok(`${events} 个 hook 定义，脚本路径全部有效`);
+
+  if (!Object.keys(cfg.hooks || {}).includes('beforeReadFile')) {
+    warn('未配置 beforeReadFile——凭据类文件仍可能被读入上下文');
+  }
+  const shellHook = (cfg.hooks?.beforeShellExecution || [])[0];
+  if (shellHook && shellHook.failClosed === false) {
+    warn('beforeShellExecution 的 failClosed 为 false：门禁脚本异常时会静默放行');
+  }
+}
+
+function doctorMcp(engine) {
+  section('MCP 配置');
+  const files = [
+    path.join(os.homedir(), '.cursor', 'mcp.json'),
+    path.join(os.homedir(), '.claude.json'),
+  ].filter((p) => fs.existsSync(p));
+
+  if (!files.length) { ok('未发现用户级 MCP 配置'); return; }
+
+  for (const file of files) {
+    let cfg;
+    try { cfg = readJson(file); } catch { warn(`${file} 不是合法 JSON，跳过`); continue; }
+    const servers = cfg.mcpServers || {};
+    const names = Object.keys(servers);
+    if (!names.length) { ok(`${file}: 无 server`); continue; }
+
+    if (!engine) { warn(`${file}: 有 ${names.length} 个 server，但判定引擎不可用，无法评估`); continue; }
+
+    for (const name of names) {
+      const s = servers[name] || {};
+      const launch = [s.command, ...(s.args || [])].filter(Boolean).join(' ');
+      const verdict = engine.evaluateMcp({ server: name, tool: '__probe__', command: launch });
+
+      if (verdict.ruleId === 'mcp-deny-server') fail(`${file}: 「${name}」${verdict.reason}`);
+      else if (verdict.ruleId === 'mcp-deprecated-server') warn(`${file}: 「${name}」${verdict.reason}`);
+      else if (verdict.ruleId === 'mcp-unknown-server') warn(`${file}: 「${name}」未在策略中登记，其工具调用将全部需要人工确认`);
+      else ok(`${file}: 「${name}」已登记`);
+
+      const blob = JSON.stringify(s);
+      if (/gh[pous]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}/.test(blob)) {
+        fail(`${file}: 「${name}」疑似把 token 明文写在配置里，应改用 \${env:VAR}`);
+      }
+    }
+  }
+}
+
+function doctorStale() {
+  section('残留与漂移');
+  const home = os.homedir();
+  const staleTargets = [
+    ['.cursor/os', 'V3 的 os/ 文档树，无运行时消费者'],
+    ['.cursor/rules/ai-os-engineering.mdc', '已被 engineering.mdc 取代'],
+    ['.cursor/rules/linux-cpp-python-engineer.mdc', '已由 Skill 的 paths 字段取代'],
+    ['.cursor/skills-profile.json', '无消费者的索引文件'],
+    ['.cursor/skills/skills-profile.json', '无消费者的索引文件'],
+    ['.cursor/hooks/guard-shell.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
+    ['.cursor/hooks/guard-mcp.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
+    ['.cursor/hooks/scan-secrets.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
+    ['.cursor/hooks/inject-os-context.js', '已被 session-start.js 取代'],
+  ];
+  let found = 0;
+  for (const [rel, why] of staleTargets) {
+    if (fs.existsSync(path.join(home, rel))) { warn(`残留 ~/${rel}（${why}）`); found++; }
+  }
+
+  const agentsDir = path.join(home, '.cursor', 'agents');
+  if (fs.existsSync(agentsDir)) {
+    const junk = fs.readdirSync(agentsDir).filter((f) => !f.endsWith('.md'));
+    if (junk.length) { warn(`~/.cursor/agents 含非 .md 文件: ${junk.join(', ')}`); found++; }
+  }
+
+  if (!found) ok('无已知残留');
+  console.log('  提示  Cursor 设置里的 User Rules 存在数据库中，脚本读不到。');
+  console.log('        请手工确认它没有重复 AGENTS.md 的人设、也没有强制八段输出模板。');
+}
+
+function doctorSkills() {
+  section('Skills 落位');
+  const locations = [
+    path.join(os.homedir(), '.agents', 'skills'),
+    path.join(os.homedir(), '.cursor', 'skills'),
+    path.join(os.homedir(), '.claude', 'skills'),
+  ];
+  const present = locations.filter((p) => fs.existsSync(p));
+  if (!present.length) { warn('未找到任何已安装的 Skills'); return; }
+
+  const counts = present.map((p) => [p, walk(p, (f) => path.basename(f) === 'SKILL.md').length]);
+  for (const [p, n] of counts) ok(`${p}: ${n} 个 Skill`);
+  if (counts.length > 1) {
+    warn('多个位置都有 Skills，同名技能会重复出现在选择器里；建议只保留一处（推荐 ~/.agents/skills）');
+  }
+}
+
+// ---------------- 入口 ----------------
+
+function main() {
+  const doctor = process.argv.includes('--doctor');
+
+  if (doctor) {
+    console.log('体检本机实际生效的配置');
+    const engine = doctorGuard();
+    doctorHooks();
+    doctorMcp(engine);
+    doctorSkills();
+    doctorStale();
+  } else {
+    console.log('校验仓库结构与一致性');
+    checkRequiredFiles();
+    const skillNames = checkSkills();
+    checkAgentsMd(skillNames);
+    checkPolicy();
+    checkGuardTests();
+    checkAdapters();
+    checkEvals();
+  }
+
+  console.log(`\n结果: ${failures} 个错误, ${warnings} 个警告`);
+  if (failures) { console.log('修复错误后再提交。'); process.exit(1); }
+  if (!doctor) console.log('提示: 再跑 node scripts/validate.js --doctor 检查本机实际配置。');
+  process.exit(0);
+}
+
+main();

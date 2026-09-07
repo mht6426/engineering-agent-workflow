@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "description": "平台无关的 MCP 推荐清单。安装脚本据此生成各平台配置；禁用项由 core/policy 在运行时兜底拦截。",
+  "recommended": {
+    "context7": {
+      "url": "https://mcp.context7.com/mcp/oauth",
+      "why": "库/框架文档。与源码冲突时以源码为准"
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "why": "官方远程 GitHub MCP（OAuth，无需本地 PAT）",
+      "fallback": {
+        "command": "docker",
+        "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+        "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_PERSONAL_ACCESS_TOKEN}" },
+        "why": "无 OAuth 时的官方镜像；PAT 只授最小 scope"
+      }
+    }
+  },
+  "discouraged": {
+    "filesystem": "与内置文件工具重复，会把挂载目录整体暴露给模型，且写操作绕过编辑审批",
+    "@modelcontextprotocol/server-github": "2025-04 起停止维护，改用官方 GitHub MCP"
+  },
+  "rules": [
+    "外部文档与源码冲突时以源码为准",
+    "token 只通过环境变量注入，不写进任何被版本控制的文件",
+    "新增 server 前先在 core/policy/agent-policy.json 的 readOnlyAllow 中登记只读工具，否则默认需人工确认"
+  ]
+}

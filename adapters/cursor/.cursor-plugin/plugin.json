@@ -1,0 +1,12 @@
+{
+  "name": "engineering-agent-workflow-cursor",
+  "version": "4.0.0",
+  "description": "Linux C/C++/Python 工程 Agent 契约的 Cursor 适配：短规则、按需 Skills、基于统一策略的安全 Hooks。",
+  "author": { "name": "engineering-agent-workflow" },
+  "keywords": ["linux", "cpp", "python", "code-review", "debugging"],
+  "rules": "rules/",
+  "agents": "agents/",
+  "skills": "../../skills/",
+  "hooks": "hooks/hooks.json",
+  "mcpServers": "../../core/mcp/servers.json"
+}

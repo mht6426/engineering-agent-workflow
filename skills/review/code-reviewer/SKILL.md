@@ -1,10 +1,6 @@
 ---
 name: code-reviewer
 description: 通用代码审查，检查正确性、可读性、可维护性与变更范围。Use when reviewing code changes, pull requests, or when the user asks for a code review.
-metadata:
-  category: review
-  priority: 11
-  enabled: true
 ---
 
 # Code Reviewer

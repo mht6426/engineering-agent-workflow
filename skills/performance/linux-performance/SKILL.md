@@ -1,84 +1,58 @@
 ---
 name: linux-performance
 description: Linux 性能分析与优化，含 perf/strace/火焰图运行时 profiling 及代码级性能审查。Use when profiling performance, optimizing CPU/memory, reviewing code for performance impact, or when the user mentions perf, strace, flamegraph, or bottlenecks.
-metadata:
-  category: performance
-  priority: 4
-  enabled: true
 ---
 
 # Linux Performance
 
-## 工具选择
+## Context（没有 baseline 就不要改代码）
 
-| 场景 | 工具 |
-|------|------|
-| CPU 热点 | perf record / perf top |
-| 系统调用 | strace -c / strace -T |
-| 内存 | valgrind --tool=massif, pmap, /proc/PID/smaps |
-| I/O | iostat, iotop, perf trace |
-| 火焰图 | perf script + FlameGraph |
+优化目标指标（延迟 P50/P99 / 吞吐 / CPU% / 内存 / I/O）、当前值、目标值、热路径源码、编译优化级别、SLA。
 
-## 运行时分析流程
+**先测量后优化**。拿不到数据时，先补测量手段，而不是凭直觉改。
 
-1. **定义指标**：延迟、吞吐、CPU%、内存、I/O
-2. **基准测量**：修改前先记录 baseline
-3. **定位瓶颈**
-   ```bash
-   perf record -g -p <pid> -- sleep 30
-   perf report
-   strace -c -p <pid>
-   ```
-4. **提出优化**：针对热点路径，最小改动
-5. **验证**：对比优化前后指标
+## 采样
+
+```bash
+# CPU 热点 + 火焰图（无 FlameGraph 工具时退化为折叠栈，仍可用）
+scripts/perf-flame.sh --pid 1234 30
+scripts/perf-flame.sh --cmd "./app --bench" 
+```
+
+其它维度：
+
+| 怀疑方向 | 命令 |
+|---------|------|
+| 系统调用开销 | `strace -c -p PID`（统计）、`strace -T -e trace=write`（单次耗时）|
+| 上下文切换 / 调度 | `pidstat -w 1`、`perf sched record` |
+| 锁竞争 | `perf lock record`、TSan、`/proc/PID/status` 的 `voluntary_ctxt_switches` |
+| 内存增长 | `valgrind --tool=massif`、`pmap -x`、`/proc/PID/smaps_rollup` |
+| 缓存 / 分支 | `perf stat -e cache-misses,branch-misses,instructions,cycles` |
+| I/O | `iostat -x 1`、`biolatency`(bcc)、`perf trace` |
+| 内核态占比 | `perf top`，看 `[k]` 符号比例 |
+
+判读要点：用户态热点看火焰图宽度；`sys%` 高看系统调用频率；IPC（instructions/cycles）低于 1 通常是内存墙或分支预测失败。
 
 ## 代码级性能审查
 
-### 算法与数据结构
-- 时间/空间复杂度是否合理
-- 容器选择是否匹配访问模式
-- 是否存在 O(n²) 或可避免的重复计算
+只在**采样确认的热路径**上提，冷路径微优化属于噪音。分项清单：[reference/review-points.md](reference/review-points.md)
 
-### 内存
-- 不必要的拷贝与临时对象
-- 频繁小对象分配（考虑对象池/预分配）
-
-### I/O 与系统调用
-- 是否批量读写而非逐条操作
-- 同步阻塞是否可异步化
-- 日志/调试输出是否在热路径
-
-### 并发
-- 锁粒度是否过粗
-- 是否存在 false sharing
-- 线程数与 CPU 核心匹配
-
-## 常见优化方向
-
-- 减少系统调用与上下文切换
-- 降低锁竞争（细粒度锁、无锁结构）
-- 缓存友好（数据局部性）
-- 避免不必要的内存分配与拷贝
-- 异步 I/O、批量处理
-
-## 输出格式
-
-使用简体中文，包含：
-
-1. 瓶颈定位与数据证据
-2. **性能风险点**（位置 + 影响评估）
-3. **优化建议表**（建议 / 预期收益 / 改动成本）
-4. 优先级排序（先改高收益低风险项）
-
-## Context
-
-热路径源码、优化级别、baseline（延迟/吞吐/CPU/内存）、SLA（若有）。无数据时先测，禁止盲目改。
+优先级排序：算法复杂度 > 系统调用/锁竞争频率 > 内存分配与拷贝 > 缓存局部性 > 指令级细节。
 
 ## Verification
 
-功能测试通过；优化前后数据对比；编译选项与 baseline 一致；无线程安全回退。无提升或功能回归则回滚。
+- 优化前后用**同一命令、同一负载、同一编译选项**测量，给出数字对比
+- 功能测试全通过（性能优化最常见的代价是正确性回退）
+- 并发相关改动补 TSan
+- 无明显提升或有功能回归 → 回滚，不要留着"理论上更快"的改动
+- 报告中区分"实测"与"预估"
 
-## 原则
+## 输出格式
 
-- 先测量后优化，避免过早优化
-- 关注热路径，忽略冷路径微优化
+简体中文：
+
+1. 瓶颈定位 + 数据证据（采样输出片段）
+2. 性能风险点（位置 + 影响评估）
+3. 优化建议表（建议 / 预期收益 / 改动成本 / 风险）
+4. 优先级排序：先做高收益低风险
+5. 优化后实测对比

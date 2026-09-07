@@ -1,0 +1,13 @@
+@AGENTS.md
+
+<!-- 上面这一行是必须的：Claude Code 只原生读取 CLAUDE.md，不读 AGENTS.md。
+     `@` 是 Anthropic 官方推荐的导入写法，Windows 上也是唯一可靠的方式（symlink 需要额外权限）。
+     下面只写 Claude Code 特有的补充，通用契约不要在这里复制第二份。 -->
+
+## Claude Code 特有
+
+- 跨 3 个以上文件的探索交给 `Explore` subagent；单点查找直接用 Grep，不要滥用 subagent
+- 大改动先用 Plan mode 出方案，确认后再实施
+- 用户级记忆在 `~/.claude/CLAUDE.md`，不要把它的内容复制到项目里
+- Skills 位于 `.claude/skills/` 或 `.agents/skills/`（两者都会被加载）
+- 权限硬边界在 `.claude/settings.json`；策略细则由 `core/policy/agent-policy.json` 驱动的 PreToolUse hook 执行

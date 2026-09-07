@@ -1,80 +1,102 @@
 # engineering-agent-workflow
 
-个人 Cursor 配置与**可移植**工程 Agent 契约，面向 Linux C/C++/Python。
+面向 Linux C / C++ / Python 的**平台中立**工程 Agent 配置。
 
-仓库：https://github.com/mht6426/engineering-agent-workflow.git
-
-V3 起不再模拟「AI OS 六段流水线」。跨平台正文是 `AGENTS.md` + `skills/**/SKILL.md`；Cursor 只用短 Rules、Hooks、Subagents 做适配。
-
-```
-任务 → 按需 Skill → 工具 → Skill 内验证 → 输出（按问题缩放）
-```
-
-## 目录
+核心不绑定任何 AI coding 产品：行为契约是 `AGENTS.md`，能力是 `skills/**/SKILL.md`，
+安全边界是 `core/policy` 里的**数据**。Cursor / Claude Code / Codex 只是可丢弃的适配层。
 
 ```
-AGENTS.md                 # 跨平台契约（Cursor / Claude Code / Codex / Copilot…）
-CLAUDE.md                 # Claude Code 入口（指向 AGENTS.md）
-adapters/                 # 各平台安装说明
-os/                       # 原则与 Skill 路由索引（非每轮必读）
-rules/                    # Cursor Rules（短；领域 Rule 非 alwaysApply）
-skills/                   # 可移植 Agent Skills（含 Context / Verification）
-agents/                   # Cursor Subagents
-workflows/                # 薄索引 + Hooks 模板
-context/  verification/   # 重定向到 Skills（无平行清单）
-mcp/                      # context7 + 官方 GitHub MCP
-scripts/                  # restore / install-portable / validate
+任务 → 按需加载 Skill → 用脚本取证 → Skill 内验证 → 输出（按问题缩放）
+```
+
+## 结构
+
+```
+AGENTS.md              跨平台行为契约（唯一正文，常驻上下文）
+plugin.json            Agent Plugins 开放标准清单
+skills/                Agent Skills：SKILL.md + reference/（长清单）+ scripts/（可执行）
+core/
+  policy/              安全策略（JSON 数据 + schema）
+  guard/               平台无关判定引擎 + 单元测试
+  hooks/               跨平台共享 hook（格式化）
+  mcp/                 推荐 MCP 清单与显式禁用项
+adapters/
+  cursor/              .cursor-plugin 清单、短规则、Subagent、Hooks shim
+  claude-code/         settings.json 权限、PreToolUse shim、CLAUDE.md 导入模板
+  codex/               sandbox + approval 配置样例
+evals/                 行为回归用例 + 可插拔 CLI runner
+templates/             目标工程的 AGENTS.md 模板（含受管理块）
+scripts/               install.js（跨平台安装）/ validate.js（结构校验 + 本机体检）
+extras/                与工程无关的个人配置，不参与安装
 ```
 
 ## 安装
 
-### Cursor 用户级
+```bash
+# Cursor 用户级（Rules / Subagents / Hooks / Skills）
+node scripts/install.js --platform cursor --target user --prune
 
-```powershell
-git clone https://github.com/mht6426/engineering-agent-workflow.git
-cd engineering-agent-workflow
-.\scripts\restore.ps1
-node scripts/validate-config.js
+# 某个 C/Python 仓库（项目级，避免污染其它项目）
+node scripts/install.js --platform cursor --project /path/to/repo
+
+# Claude Code
+node scripts/install.js --platform claude --target user --prune
+node scripts/install.js --platform claude --project /path/to/repo
+
+# Codex（AGENTS.md + .agents/skills；sandbox 配置需手工合并）
+node scripts/install.js --platform codex --project /path/to/repo
+
+# 任何读 AGENTS.md 的工具
+node scripts/install.js --platform generic --project /path/to/repo
 ```
 
-Linux / macOS：`./scripts/restore.sh`
-
-然后重启 Cursor。这会安装 Rules、Skills、Agents、用户 Hooks，**不会**把 workflow 文档树装进每个项目。
-
-### 某个 C/Python 仓库（推荐，避免污染其它项目）
+安装后：
 
 ```bash
-node scripts/install-portable.js --platform cursor --project /path/to/repo --skills
+node scripts/validate.js --doctor     # 体检本机实际生效的配置
 ```
 
-编辑该仓库的 `AGENTS.md` 或 `.cursor/project-context.md`，填入真实 build/test。
+`--prune` 会清掉上一版留下的文件（靠 `.agent-workflow-manifest.json` 记录），
+这是旧版 `restore.*` 只覆盖不清理导致配置漂移的根治办法。
 
-### 其它平台
+## 设计原则
 
-见 [adapters/README.md](adapters/README.md)。
+| 原则 | 具体做法 |
+|------|---------|
+| **单一事实来源** | 规则只在 `core/policy/agent-policy.json`；判定只在 `core/guard/evaluate.js`；各平台 shim 只转格式 |
+| **能力边界，默认拒绝未知** | MCP 只放行登记过的只读工具；未知 server 一律人工确认；凭据文件不进上下文 |
+| **Progressive disclosure** | `SKILL.md` 只留决策路径，长清单进 `reference/`，能自动化的进 `scripts/` |
+| **可度量** | 质量信号是 `evals/` 的行为回归与 `core/guard` 单测，不是"文件是否存在" |
+| **输出按问题缩放** | 简单问题直接答；八段模板只用于改代码 / 调试 / 正式审查 |
+| **门禁不静默失效** | 引擎缺失时降级为"人工确认"并在 sessionStart 明确告警，而不是假装通过 |
+
+## 验证
 
 ```bash
-node scripts/install-portable.js --platform claude --project /path/to/repo --skills
-node scripts/install-portable.js --platform generic --project /path/to/repo
+node --test core/guard/evaluate.test.js   # 门禁行为单测
+node scripts/validate.js                  # 结构与一致性
+node scripts/validate.js --doctor         # 本机实际配置
+node evals/runner.js --list               # 行为回归用例
+node evals/runner.js --cli "claude -p"    # 换平台只换这个参数
 ```
 
-## 设计要点（V3）
+## 平台差异
 
-| 做 | 不做 |
-|----|------|
-| 短 alwaysApply + 按需 Skill | 强制 `[OS]` 头、每轮读 6 层 Markdown |
-| 简单问题直接答 | 所有回复套八段模板 |
-| Hooks 硬拦截危险命令 | 用更长提示词「禁止」 |
-| CODE_REVIEW 独立 Skill | 复用 refactoring workflow |
-| 官方 GitHub MCP + context7 | filesystem MCP、已停维护的 `server-github` npm 包 |
-| Subagent 用 `agents/*.md` 的 `name` | 「花小花 / 花小草」 |
+| 平台 | 契约 | Skills 位置 | 边界机制 |
+|------|------|-------------|---------|
+| Cursor | 项目根 `AGENTS.md`（原生支持，含子目录） | `.agents/skills`、`~/.agents/skills` | Hooks（`beforeShellExecution` 等）|
+| Claude Code | `CLAUDE.md` 首行 `@AGENTS.md` 导入（**不原生读 AGENTS.md**）| `.claude/skills`、`~/.claude/skills` | `settings.json` permissions + PreToolUse hook |
+| Codex | 项目根 `AGENTS.md`（原生支持）| `.agents/skills`（官方位置）| sandbox + approval（无 Hook）|
+
+细节见 `adapters/*/README.md`。
 
 ## 安全
 
-- 仓库不含 token；`mcp/mcp.local.json` 已 gitignore
-- 用户级 Hook：拒绝 force-push main、扫描对话中的密钥、GitHub MCP 写操作需确认
+- 仓库不含任何 token；MCP 配置不会被安装脚本自动改写
+- 用户级门禁：拒绝不可逆操作、写操作需确认、凭据文件不读入上下文、对话中的密钥拦截
+- `validate.js --doctor` 会用同一策略引擎检查**本机实际装了什么 MCP**，而不是只看仓库模板
 
 ## 文档
 
 - [docs/architecture/current-state.md](docs/architecture/current-state.md)
-- [docs/migration/v2-to-v3.md](docs/migration/v2-to-v3.md)
+- [docs/migration/v3-to-v4.md](docs/migration/v3-to-v4.md)

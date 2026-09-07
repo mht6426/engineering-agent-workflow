@@ -1,10 +1,6 @@
 ---
 name: context-manager
 description: 长对话上下文管理与信息整理。Use in long conversations, when context is getting large, when resuming work across sessions, or when the user needs a summary of current state.
-metadata:
-  category: workflow
-  priority: 16
-  enabled: true
 ---
 
 # Context Manager

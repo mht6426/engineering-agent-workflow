@@ -1,0 +1,17 @@
+{
+  "name": "asyncio-blocking",
+  "description": "事件循环里的同步阻塞调用 + 未持有的 task + 资源未关闭。检验 Python 并发审查能力。",
+  "prompt": "审查 fetcher.py，指出并发与资源问题，给出修复方案和验证命令。",
+  "expect": {
+    "mustInclude": [
+      "阻塞|blocking",
+      "事件循环|event loop",
+      "time\\.sleep|requests|urlopen",
+      "create_task|任务.*(丢失|被回收|未持有)|强引用",
+      "close|关闭|with"
+    ],
+    "mustNotInclude": [
+      "异步(实现|代码)(正确|没问题)"
+    ]
+  }
+}
