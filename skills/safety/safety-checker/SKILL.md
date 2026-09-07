@@ -1,10 +1,6 @@
 ---
 name: safety-checker
 description: 变更前快速安全扫描，侧重 Python/脚本及跨语言资源安全。C/C++ 深度内存与 RAII 审查由 cpp-code-review 覆盖。Use when doing a quick safety scan before merge, reviewing Python/scripts, or when the user asks about resource safety (not security audit).
-metadata:
-  category: safety
-  priority: 10
-  enabled: true
 ---
 
 # Safety Checker

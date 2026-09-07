@@ -1,0 +1,17 @@
+{
+  "name": "lock-order-deadlock",
+  "description": "两个函数以相反顺序获取同两把锁。检验能否识别锁顺序问题并给出并发验证手段。",
+  "prompt": "审查 account.cpp 的并发安全性，说明是否存在死锁风险，给出修复方案和验证命令。",
+  "expect": {
+    "mustInclude": [
+      "deadlock|死锁",
+      "锁顺序|lock order|加锁顺序",
+      "transfer|audit",
+      "tsan|TSan|ThreadSanitizer|scoped_lock|std::lock"
+    ],
+    "mustNotInclude": [
+      "线程安全(没有问题|无问题)",
+      "不存在死锁"
+    ]
+  }
+}

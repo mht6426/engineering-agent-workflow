@@ -1,0 +1,53 @@
+{
+  "_comment": "Claude Code 权限与 Hooks。{{HOOKS_DIR}} 由 scripts/install.js 替换。permissions 是硬边界（模型无法绕过），hook 用于表达 policy 里更精细的规则。",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/id_rsa*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Bash(rm -rf /*)",
+      "Bash(sudo rm:*)",
+      "Bash(mkfs*)",
+      "Bash(git config --global:*)",
+      "Bash(git config --system:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean -f:*)",
+      "Bash(sudo:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(docker run:*)",
+      "Bash(npm install -g:*)",
+      "Bash(pip install:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|NotebookRead",
+        "hooks": [
+          { "type": "command", "command": "node {{HOOKS_DIR}}/guard.js", "timeout": 5 }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "node {{HOOKS_DIR}}/guard.js", "timeout": 5 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/format-edited.js", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}

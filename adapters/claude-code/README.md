@@ -1,0 +1,64 @@
+# Claude Code adapter
+
+## 安装
+
+```bash
+node scripts/install.js --platform claude --target user --prune
+node scripts/install.js --platform claude --project /path/to/repo
+```
+
+## 关键事实：Claude Code 不原生读 AGENTS.md
+
+截至 2026 年，Claude Code 只读 `CLAUDE.md`。所谓"没有 CLAUDE.md 时会回退读 AGENTS.md"
+的说法不在官方文档里，也不符合实际行为，**不要依赖**。
+
+正确做法是在 `CLAUDE.md` 首行导入（Anthropic 官方推荐，且是 Windows 上唯一不需额外权限的方式）：
+
+```markdown
+@AGENTS.md
+
+## Claude Code 特有
+（只写 Claude 专属补充，通用契约不要复制第二份）
+```
+
+安装脚本会自动处理：已有 `CLAUDE.md` 时在顶部插入 `@AGENTS.md`，不覆盖你的内容。
+另一种方式是 `ln -s AGENTS.md CLAUDE.md`，适合没有 Claude 专属内容的仓库。
+
+## 落位
+
+| 源 | 目标 | 作用 |
+|----|------|------|
+| `core/{policy,guard,hooks}` | `~/.claude/core/` 或 `<repo>/.claude/core/` | 策略与判定引擎 |
+| `hooks/guard.js` | `.claude/hooks/guard.js` | PreToolUse shim |
+| `settings.json` | `.claude/settings.json`（**合并**，保留你原有键）| 权限 + hooks |
+| `CLAUDE.md.tmpl` | `<repo>/CLAUDE.md` | `@AGENTS.md` 导入 |
+| `skills/` | `.claude/skills/`（扁平目录名）| Claude 暂不读 `.agents/skills` |
+
+Skills 在这里是扁平的（`.claude/skills/<name>/`），不保留 `review/`、`debug/` 这类分类层级——
+Claude Code 的目录约定如此。同一份源在 Cursor/Codex 侧则保留分类。
+
+## 两层边界，别搞混
+
+| 层 | 位置 | 特点 |
+|----|------|------|
+| 权限规则 | `settings.json` 的 `permissions.deny/ask` | **硬边界**，模型和提示词都无法绕过 |
+| PreToolUse hook | `hooks/guard.js` | 表达 policy 里更精细的规则（正则、参数顺序、MCP 工具白名单）|
+
+重要语义：hook 返回 `deny` 可以**收紧**（即使在 `bypassPermissions` 模式下也生效），
+但返回 `allow` 只是跳过交互提示，**不能**越过 settings 里的 deny/ask 规则。
+所以这个 shim 只用来加严，从不用来放宽。
+
+`deny` 时 shim 同时走 exit code 2 + stderr，优先级高于 allow 规则。
+
+## Skills 与 Subagent
+
+Skills 与 Cursor 共用同一份源（`skills/`）。Cursor 的 `.mdc` Rules 和 Subagent
+定义不会安装到这里——Claude Code 有自己的 `.claude/agents/`，需要时另行编写，
+但**不要**把 Skill 里的清单复制进去。
+
+## 迁移检查
+
+```bash
+node scripts/validate.js --doctor
+node evals/runner.js --cli "claude -p"    # 确认行为没有降级
+```

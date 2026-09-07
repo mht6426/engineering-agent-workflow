@@ -1,0 +1,151 @@
+{
+  "$schema": "./agent-policy.schema.json",
+  "version": 4,
+  "description": "平台无关的 Agent 能力边界策略。唯一事实来源；各平台适配层只做输入/输出格式转换，不重复定义规则。",
+  "principles": [
+    "默认拒绝未知：未识别的 MCP server 一律需人工确认",
+    "只拦不可逆或数据外泄类操作；日常命令不打扰",
+    "策略是数据，不是提示词里的禁令"
+  ],
+  "shell": {
+    "deny": [
+      {
+        "id": "force-push-protected",
+        "pattern": "\\bgit\\s+push\\b",
+        "and": ["(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)", "\\b(main|master|release/[\\w.-]+)\\b"],
+        "message": "禁止 force push 到受保护分支（main / master / release/*）"
+      },
+      {
+        "id": "rm-rf-critical",
+        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
+        "and": ["(?:\\s|=)(?:/|/\\*|~|~/|\\$HOME|\\$\\{HOME\\}|%USERPROFILE%|\\.\\./\\.\\.|\\*)\\s*$|(?:\\s|=)(?:/|~|\\$HOME|%USERPROFILE%)(?:\\s|$)"],
+        "message": "禁止对根目录 / 家目录 / 上层目录执行递归强制删除"
+      },
+      {
+        "id": "rm-no-preserve-root",
+        "pattern": "--no-preserve-root",
+        "message": "禁止 rm --no-preserve-root"
+      },
+      {
+        "id": "mkfs",
+        "pattern": "\\bmkfs(\\.[a-z0-9]+)?\\b",
+        "message": "禁止格式化文件系统"
+      },
+      {
+        "id": "dd-to-device",
+        "pattern": "\\bdd\\b[^\\n]*\\bof=/dev/(sd|nvme|hd|mmcblk|disk)",
+        "message": "禁止 dd 直写块设备"
+      },
+      {
+        "id": "git-config-persistent-write",
+        "pattern": "\\bgit\\s+config\\b",
+        "and": ["(--global|--system)"],
+        "unless": ["(--get|--list|-l|--get-all|--get-regexp)"],
+        "message": "禁止修改全局/系统 git config（只读查询允许）"
+      },
+      {
+        "id": "curl-pipe-shell",
+        "pattern": "\\b(curl|wget)\\b[^\\n|]*\\|\\s*(sudo\\s+)?(ba|z|da|)sh\\b",
+        "message": "禁止下载内容直接管道执行"
+      },
+      {
+        "id": "fork-bomb",
+        "pattern": ":\\(\\)\\s*\\{\\s*:\\|:&\\s*\\}\\s*;\\s*:",
+        "message": "禁止 fork bomb"
+      },
+      {
+        "id": "history-tamper",
+        "pattern": "\\bgit\\s+(reflog\\s+expire|gc)\\b[^\\n]*--(prune=now|expire=now)[^\\n]*",
+        "and": ["--all"],
+        "message": "禁止批量销毁 reflog（会毁掉唯一的本地回滚点）"
+      }
+    ],
+    "ask": [
+      {
+        "id": "force-push-any",
+        "pattern": "\\bgit\\s+push\\b",
+        "and": ["(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)"],
+        "message": "force push 会覆盖远端历史，请确认目标分支"
+      },
+      { "id": "git-reset-hard", "pattern": "\\bgit\\s+reset\\s+--hard\\b", "message": "git reset --hard 丢弃未提交更改" },
+      { "id": "git-clean-force", "pattern": "\\bgit\\s+clean\\s+-[a-zA-Z]*f", "message": "git clean -fd 删除未跟踪文件" },
+      { "id": "git-checkout-discard", "pattern": "\\bgit\\s+(checkout|restore)\\s+(--\\s+\\.|\\.)\\s*$", "message": "将丢弃工作区改动" },
+      { "id": "git-branch-delete-force", "pattern": "\\bgit\\s+branch\\s+-D\\b", "message": "强制删除分支可能丢失未合并提交" },
+      { "id": "sudo", "pattern": "\\bsudo\\b", "message": "提权操作请人工确认" },
+      { "id": "data-upload", "pattern": "\\bcurl\\b[^\\n]*(-d|--data|--data-binary|--upload-file|-F\\s)|\\bwget\\b[^\\n]*--post-(file|data)", "message": "向外部发送数据可能泄露源码或密钥" },
+      { "id": "chmod-777", "pattern": "\\bchmod\\s+(-R\\s+)?0?777\\b", "message": "777 权限存在安全风险" },
+      { "id": "dd-any", "pattern": "\\bdd\\s+if=", "message": "dd 覆写具有破坏性" },
+      { "id": "docker-privileged", "pattern": "\\bdocker\\s+run\\b[^\\n]*--privileged", "message": "特权容器可突破隔离" },
+      { "id": "kill-all", "pattern": "\\bkill(all)?\\s+-9\\s+(-1|\\.\\*)\\b", "message": "将终止大量进程" },
+      { "id": "package-global-install", "pattern": "\\b(npm|pnpm|yarn)\\s+(install|add)\\b[^\\n]*(-g|--global)|\\bpip3?\\s+install\\b(?![^\\n]*(--user|-r\\s|-e\\s))", "message": "全局安装会污染环境，建议虚拟环境或 --user" }
+    ]
+  },
+  "mcp": {
+    "unknownServer": "ask",
+    "unknownTool": "ask",
+    "denyServers": [
+      {
+        "match": "filesystem",
+        "message": "filesystem MCP 与内置文件工具重复，且会把挂载目录整体暴露给模型并绕过编辑审批。请卸载后使用内置 Read/Write。"
+      }
+    ],
+    "deprecatedServers": [
+      {
+        "match": "server-github",
+        "message": "@modelcontextprotocol/server-github 已于 2025-04 停止维护，请改用官方 GitHub MCP。"
+      }
+    ],
+    "readOnlyAllow": {
+      "context7": ["resolve-library-id", "query-docs", "get-library-docs"],
+      "github": [
+        "get_file_contents",
+        "get_issue",
+        "get_pull_request",
+        "get_pull_request_comments",
+        "get_pull_request_files",
+        "get_pull_request_reviews",
+        "get_pull_request_status",
+        "list_commits",
+        "list_issues",
+        "list_pull_requests",
+        "search_code",
+        "search_issues",
+        "search_repositories",
+        "search_users"
+      ]
+    }
+  },
+  "fileRead": {
+    "deny": [
+      "**/.env",
+      "**/.env.*",
+      "**/.ssh/**",
+      "**/id_rsa*",
+      "**/id_ed25519*",
+      "**/*.pem",
+      "**/*.p12",
+      "**/*.pfx",
+      "**/.aws/credentials",
+      "**/.netrc",
+      "**/.npmrc",
+      "**/.pypirc",
+      "**/.docker/config.json",
+      "**/*.local.json"
+    ],
+    "message": "该文件可能含凭据，已阻止读入上下文。需要时请人工提供脱敏片段。"
+  },
+  "secrets": [
+    { "label": "GitHub Personal Access Token", "pattern": "\\bghp_[A-Za-z0-9]{20,}\\b", "severity": "block" },
+    { "label": "GitHub Fine-grained Token", "pattern": "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b", "severity": "block" },
+    { "label": "GitHub OAuth Token", "pattern": "\\bgho_[A-Za-z0-9]{20,}\\b", "severity": "block" },
+    { "label": "GitLab Token", "pattern": "\\bglpat-[A-Za-z0-9_-]{16,}\\b", "severity": "block" },
+    { "label": "AWS Access Key ID", "pattern": "\\bAKIA[0-9A-Z]{16}\\b", "severity": "block" },
+    { "label": "OpenAI API Key", "pattern": "\\bsk-(proj-)?[A-Za-z0-9_-]{20,}\\b", "severity": "block" },
+    { "label": "Anthropic API Key", "pattern": "\\bsk-ant-[A-Za-z0-9_-]{20,}\\b", "severity": "block" },
+    { "label": "Google API Key", "pattern": "\\bAIza[0-9A-Za-z_-]{35}\\b", "severity": "block" },
+    { "label": "Slack Token", "pattern": "\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b", "severity": "block" },
+    { "label": "npm Token", "pattern": "\\bnpm_[A-Za-z0-9]{36}\\b", "severity": "block" },
+    { "label": "Private Key Block", "pattern": "-----BEGIN\\s+(RSA|EC|OPENSSH|PGP|DSA)?\\s*PRIVATE KEY-----", "severity": "block" },
+    { "label": "Bearer Token", "pattern": "\\bBearer\\s+[A-Za-z0-9._-]{24,}\\b", "severity": "warn" }
+  ]
+}

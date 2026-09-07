@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "_comment": "{{HOOKS_DIR}} 由 scripts/install.js 按安装位置替换：用户级 => ./hooks，项目级 => .cursor/hooks",
+  "hooks": {
+    "sessionStart": [
+      { "command": "node {{HOOKS_DIR}}/session-start.js", "timeout": 5 }
+    ],
+    "beforeShellExecution": [
+      { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": true, "timeout": 5 }
+    ],
+    "beforeMCPExecution": [
+      { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": true, "timeout": 5 }
+    ],
+    "beforeReadFile": [
+      { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": false, "timeout": 5 }
+    ],
+    "beforeSubmitPrompt": [
+      { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": false, "timeout": 3 }
+    ],
+    "afterFileEdit": [
+      { "command": "node {{CORE_DIR}}/hooks/format-edited.js", "timeout": 15 }
+    ],
+    "stop": [
+      {
+        "type": "prompt",
+        "prompt": "若本轮修改了代码：确认 build/test 已运行或已说明为何无法运行；确认错误路径的资源释放已检查；确认 diff 聚焦于任务本身。不要要求任何仪式化的声明头。若有遗漏，用 followup_message 指出。输入：$ARGUMENTS",
+        "timeout": 15,
+        "loop_limit": 1
+      }
+    ]
+  }
+}

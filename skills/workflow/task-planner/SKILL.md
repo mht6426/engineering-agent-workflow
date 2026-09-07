@@ -1,10 +1,6 @@
 ---
 name: task-planner
 description: 任务拆解与实施计划制定。Use when planning complex tasks, breaking down requirements, creating implementation roadmaps, or when the user asks for a task plan.
-metadata:
-  category: workflow
-  priority: 10
-  enabled: true
 ---
 
 # Task Planner

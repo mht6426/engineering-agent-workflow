@@ -2,10 +2,6 @@
 name: test-generator
 description: 测试用例生成、测试策略设计与覆盖率评审。Use when the user asks to generate tests, design test strategy, review test coverage, or create test cases for new or existing code.
 disable-model-invocation: true
-metadata:
-  category: testing
-  priority: 14
-  enabled: false
 ---
 
 # Test Generator

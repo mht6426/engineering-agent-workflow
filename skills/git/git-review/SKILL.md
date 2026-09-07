@@ -2,10 +2,6 @@
 name: git-review
 description: Git 提交分析与 Pull Request 审查。Use when reviewing commits, pull requests, or analyzing git history.
 disable-model-invocation: true
-metadata:
-  category: git
-  priority: 12
-  enabled: false
 ---
 
 # Git Review
