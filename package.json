@@ -1,0 +1,17 @@
+{
+  "name": "engineering-agent-workflow",
+  "version": "4.0.0",
+  "private": true,
+  "description": "平台中立的 Linux C/C++/Python 工程 Agent 契约：按需加载的 Skills、策略即数据的能力边界、行为回归用例。",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test core/guard/evaluate.test.js scripts/install.test.js",
+    "validate": "node scripts/validate.js",
+    "doctor": "node scripts/validate.js --doctor",
+    "evals": "node evals/runner.js --list",
+    "install:cursor": "node scripts/install.js --platform cursor --target user --migrate --prune"
+  }
+}

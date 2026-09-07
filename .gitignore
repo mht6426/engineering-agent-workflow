@@ -7,6 +7,15 @@ secrets/
 mcp/mcp.local.json
 .DS_Store
 Thumbs.db
+node_modules/
+*.log
+
+# 门禁与调试脚本的产出物
+gdb-core-*.txt
+gdb-live-*.txt
+perf.data*
+*.svg
+.agent-workflow-manifest.json
 
 .cursor/
 .claude/

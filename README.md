@@ -73,12 +73,17 @@ node scripts/validate.js --doctor     # 体检本机实际生效的配置
 ## 验证
 
 ```bash
-node --test core/guard/evaluate.test.js   # 门禁行为单测
-node scripts/validate.js                  # 结构与一致性
-node scripts/validate.js --doctor         # 本机实际配置
+npm test                                  # 门禁行为 + 安装器边界（无第三方依赖）
+node scripts/validate.js                  # 结构与一致性，并跑全部单测
+node scripts/validate.js --doctor         # 本机实际配置体检
 node evals/runner.js --list               # 行为回归用例
 node evals/runner.js --cli "claude -p"    # 换平台只换这个参数
 ```
+
+| 测试 | 覆盖 |
+|------|------|
+| `core/guard/evaluate.test.js` | 12 组：引号/通配绕过、`+refspec` 强推、系统目录、MCP 白名单、密钥误伤 |
+| `scripts/install.test.js` | 11 组：内容保留、幂等、跨平台并存不互删、占位符残留、dry-run、参数校验 |
 
 ## 平台差异
 

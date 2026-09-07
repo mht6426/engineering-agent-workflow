@@ -82,6 +82,7 @@ function checkRequiredFiles() {
     'adapters/codex/config.toml.example',
     'evals/runner.js',
     'scripts/install.js',
+    'scripts/install.test.js',
   ];
   const missing = required.filter((r) => !fs.existsSync(path.join(ROOT, r)));
   missing.length ? missing.forEach((m) => fail(`缺失 ${m}`)) : ok(`${required.length} 个必需文件齐备`);
@@ -197,18 +198,22 @@ function checkPolicy() {
   if (dup.length) fail(`规则 id 重复: ${[...new Set(dup)].join(', ')}`);
 }
 
-function checkGuardTests() {
-  section('判定引擎单元测试');
-  const r = spawnSync(process.execPath, ['--test', path.join('core', 'guard', 'evaluate.test.js')], {
-    cwd: ROOT, encoding: 'utf8',
-  });
+function checkTests() {
+  section('单元测试');
+  const suites = walk(ROOT, (p) => p.endsWith('.test.js') && !p.includes('node_modules'))
+    .map((p) => path.relative(ROOT, p));
+  if (!suites.length) { fail('未找到任何测试文件'); return; }
+
+  const r = spawnSync(process.execPath, ['--test', ...suites], { cwd: ROOT, encoding: 'utf8' });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  const pass = (out.match(/#\s*pass\s+(\d+)/) || [])[1];
+
   if (r.status === 0) {
-    const m = (r.stdout || '').match(/#\s*pass\s+(\d+)/);
-    ok(`单测通过${m ? `（${m[1]} 项）` : ''}`);
+    ok(`${suites.length} 个测试文件通过${pass ? `（${pass} 项断言组）` : ''}`);
   } else {
-    fail('判定引擎单测失败——门禁行为不可信，先修测试');
-    const lines = (r.stdout || r.stderr || '').split(/\r?\n/).filter((l) => /not ok|Error|失败/.test(l));
-    lines.slice(0, 8).forEach((l) => console.log(`        ${l.trim()}`));
+    fail('测试失败——门禁与安装行为不可信，先修测试');
+    out.split(/\r?\n/).filter((l) => /not ok|AssertionError/.test(l)).slice(0, 8)
+      .forEach((l) => console.log(`        ${l.trim()}`));
   }
 }
 
@@ -477,7 +482,7 @@ function main() {
     const skillNames = checkSkills();
     checkAgentsMd(skillNames);
     checkPolicy();
-    checkGuardTests();
+    checkTests();
     checkAdapters();
     checkEvals();
   }
