@@ -32,16 +32,24 @@ echo \n===== 已加载模块 =====\n
 info sharedlibrary
 '
 
+# 两条路径都用 -x 脚本文件：gdb 的 -ex 只接受单条命令，
+# 分号不是 gdb 的命令分隔符，拼成一行会静默丢命令。
+# mktemp 而非固定 /tmp 路径：避免并发覆盖与可预测路径。
+cmdfile=$(mktemp "${TMPDIR:-/tmp}/core-triage.XXXXXX.gdb")
+trap 'rm -f "$cmdfile"' EXIT INT TERM
+printf '%s\n' "$GDB_CMDS" >"$cmdfile"
+
 if [[ "${1:-}" == "--pid" ]]; then
   pid="${2:-}"
   [[ -n "$pid" ]] || die "用法: $0 --pid <pid> [program]"
   [[ -d "/proc/$pid" ]] || die "进程 $pid 不存在"
   prog="${3:-}"
   out="gdb-live-${pid}-$(date +%Y%m%d-%H%M%S).txt"
-  # shellcheck disable=SC2086
-  gdb -batch -p "$pid" ${prog:+"$prog"} \
-      -ex "$(printf '%s' "$GDB_CMDS" | tr '\n' ';' | sed 's/;;*/;/g')" \
-      >"$out" 2>&1 || true
+  if [[ -n "$prog" ]]; then
+    gdb -batch -x "$cmdfile" -p "$pid" "$prog" >"$out" 2>&1 || true
+  else
+    gdb -batch -x "$cmdfile" -p "$pid" >"$out" 2>&1 || true
+  fi
 else
   prog="${1:-}"
   core="${2:-}"
@@ -49,10 +57,10 @@ else
   [[ -x "$prog" ]] || die "可执行文件不存在或无执行权限: $prog"
   [[ -r "$core" ]] || die "core 文件不可读: $core"
   out="gdb-core-$(basename "$prog")-$(date +%Y%m%d-%H%M%S).txt"
-  printf '%s' "$GDB_CMDS" >/tmp/core-triage.gdb
-  gdb -batch -x /tmp/core-triage.gdb "$prog" "$core" >"$out" 2>&1 || true
-  rm -f /tmp/core-triage.gdb
+  gdb -batch -x "$cmdfile" "$prog" "$core" >"$out" 2>&1 || true
 fi
+
+[[ -s "$out" ]] || die "gdb 未产出任何输出，检查权限（ptrace_scope）与参数"
 
 printf '已写入: %s\n' "$out"
 
