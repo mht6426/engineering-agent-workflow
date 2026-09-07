@@ -1,0 +1,45 @@
+{
+  "version": "3.0",
+  "description": "Task type -> Skill / Cursor subagent. Not a runtime schema; humans and install docs use this index.",
+  "taskTypes": {
+    "BUG_ANALYSIS": {
+      "skills": ["debug-expert", "bug-investigator"],
+      "subagent": "C/C++ Linux 系统开发专家",
+      "subagentPython": "Python 工程实践专家"
+    },
+    "ARCH_REVIEW": {
+      "skills": ["software-architect"],
+      "subagent": "explore"
+    },
+    "REFACTORING": {
+      "skills": ["refactoring-expert", "cpp-code-review"],
+      "subagent": null
+    },
+    "PERFORMANCE_OPT": {
+      "skills": ["linux-performance", "cpp-code-review"],
+      "subagent": "C/C++ Linux 系统开发专家"
+    },
+    "FEATURE_DESIGN": {
+      "skills": ["software-architect", "task-planner"],
+      "subagent": "explore"
+    },
+    "CODE_REVIEW": {
+      "skills": ["code-reviewer", "cpp-code-review", "safety-checker"],
+      "subagent": null
+    },
+    "UNKNOWN": {
+      "skills": [],
+      "note": "直接回答；不要加载工程审查模板"
+    }
+  },
+  "languageDetection": {
+    "linux-c-dev": ["*.c", "*.h", "Kconfig", "Makefile", "*.ko"],
+    "python-dev": ["*.py", "pyproject.toml", "requirements.txt", "setup.py"]
+  },
+  "cursorSubagents": {
+    "cpp": "C/C++ Linux 系统开发专家",
+    "python": "Python 工程实践专家",
+    "resume": "Linux C 简历面试",
+    "explore": "explore"
+  }
+}

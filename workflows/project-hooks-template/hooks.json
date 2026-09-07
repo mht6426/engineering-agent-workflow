@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": ".cursor/hooks/inject-context.sh",
+        "timeout": 5
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": ".cursor/hooks/format-edited.sh",
+        "matcher": "Write",
+        "timeout": 15
+      }
+    ],
+    "stop": [
+      {
+        "type": "prompt",
+        "prompt": "If this turn modified code: confirm build/test ran or a reason was given; error-path resources handled; diff is minimal. Do not require ritual [OS] headers. If incomplete, return followup_message. Input: $ARGUMENTS",
+        "timeout": 15,
+        "loop_limit": 1
+      }
+    ]
+  }
+}
