@@ -12,14 +12,29 @@
       {
         "id": "force-push-protected",
         "pattern": "\\bgit\\s+push\\b",
-        "and": ["(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)", "\\b(main|master|release/[\\w.-]+)\\b"],
-        "message": "禁止 force push 到受保护分支（main / master / release/*）"
+        "and": [
+          "(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)|\\s\\+[\\w./-]*(?:main|master|release/)",
+          "\\b(main|master|release/[\\w.-]+)\\b"
+        ],
+        "message": "禁止 force push 到受保护分支（main / master / release/*），含 +refspec 形式"
       },
       {
         "id": "rm-rf-critical",
         "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
-        "and": ["(?:\\s|=)(?:/|/\\*|~|~/|\\$HOME|\\$\\{HOME\\}|%USERPROFILE%|\\.\\./\\.\\.|\\*)\\s*$|(?:\\s|=)(?:/|~|\\$HOME|%USERPROFILE%)(?:\\s|$)"],
-        "message": "禁止对根目录 / 家目录 / 上层目录执行递归强制删除"
+        "and": ["(?:\\s|=)['\"]?(?:/|~|\\$\\{?HOME\\}?|%USERPROFILE%|\\*|\\.{1,2})['\"/]*\\*?['\"]?\\s*$"],
+        "message": "禁止对根目录 / 家目录 / 当前或上级目录整体执行递归强制删除（含引号与通配形式）"
+      },
+      {
+        "id": "rm-rf-system-dir",
+        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
+        "and": ["(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys)['\"/]*\\s*$"],
+        "message": "禁止递归删除系统目录"
+      },
+      {
+        "id": "recursive-perm-change-root",
+        "pattern": "\\b(chmod|chown|chgrp)\\b",
+        "and": ["(?:^|\\s)-[a-zA-Z]*R", "(?:\\s|=)['\"]?/['\"]?\\s*$"],
+        "message": "禁止对根目录递归修改权限或属主"
       },
       {
         "id": "rm-no-preserve-root",
@@ -64,8 +79,19 @@
       {
         "id": "force-push-any",
         "pattern": "\\bgit\\s+push\\b",
-        "and": ["(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)"],
+        "and": ["(?:^|\\s)(?:-f|--force|--force-with-lease)(?:=|\\s|$)|\\s\\+[\\w./:-]+"],
         "message": "force push 会覆盖远端历史，请确认目标分支"
+      },
+      {
+        "id": "rm-rf-system-subdir",
+        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
+        "and": ["(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home)/"],
+        "message": "删除系统目录下的内容，请确认路径"
+      },
+      {
+        "id": "find-delete",
+        "pattern": "\\bfind\\b[^\\n]*\\s-delete\\b|\\bfind\\b[^\\n]*-exec\\s+rm\\b",
+        "message": "find -delete 会批量删除匹配项，请先用 -print 确认范围"
       },
       { "id": "git-reset-hard", "pattern": "\\bgit\\s+reset\\s+--hard\\b", "message": "git reset --hard 丢弃未提交更改" },
       { "id": "git-clean-force", "pattern": "\\bgit\\s+clean\\s+-[a-zA-Z]*f", "message": "git clean -fd 删除未跟踪文件" },
