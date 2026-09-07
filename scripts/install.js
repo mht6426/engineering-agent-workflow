@@ -34,7 +34,8 @@ function usage() {
 选项:
   --target user            安装到用户级目录（默认；codex/generic 需配合 --project）
   --project <dir>          安装到指定仓库（项目级）
-  --prune                  删除上次安装留下、本次不再需要的文件
+  --prune                  删除上次安装留下、本次不再需要的文件（依据 manifest）
+  --migrate                清理 V3 遗留产物（V3 不写 manifest，--prune 覆盖不到）
   --dry-run                只打印将要做什么
   --force                  覆盖已存在的非受管理文件
 
@@ -49,13 +50,14 @@ function usage() {
 }
 
 function parseArgs(argv) {
-  const out = { platform: '', target: '', project: '', prune: false, dryRun: false, force: false, help: false };
+  const out = { platform: '', target: '', project: '', prune: false, migrate: false, dryRun: false, force: false, help: false };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--platform') out.platform = String(argv[++i] || '').toLowerCase();
     else if (a === '--target') out.target = String(argv[++i] || '').toLowerCase();
     else if (a === '--project') out.project = argv[++i] || '';
     else if (a === '--prune') out.prune = true;
+    else if (a === '--migrate') out.migrate = true;
     else if (a === '--dry-run') out.dryRun = true;
     else if (a === '--force') out.force = true;
     else if (a === '-h' || a === '--help') out.help = true;
@@ -209,6 +211,42 @@ function readManifest(base) {
   }
 }
 
+/**
+ * 清理 V3 遗留产物。
+ *
+ * V3 用 restore.ps1 安装且不写 manifest，所以 --prune 看不到那些文件。
+ * 尤其是旧的 ~/.cursor/skills：不删会与新的 ~/.agents/skills 并存，同名 Skill 重复出现。
+ * 清单与 --doctor 共用 core/migration/legacy-v3.json，避免两处漂移。
+ */
+function migrateLegacy(inst, platform, isProject) {
+  if (platform !== 'cursor' || isProject) {
+    inst.note('--migrate 目前只处理 Cursor 用户级的 V3 遗留产物，已跳过');
+    return;
+  }
+
+  const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'migration', 'legacy-v3.json'), 'utf8'));
+  const cursorDir = path.join(os.homedir(), '.cursor');
+  let removed = 0;
+
+  for (const entry of spec.cursor || []) {
+    const target = path.join(cursorDir, entry.path);
+    if (!fs.existsSync(target)) continue;
+    if (inst.dryRun) {
+      console.log(`  [dry-run] 清理 ${entry.type === 'dir' ? '目录' : '文件'} ${target}（${entry.why}）`);
+      removed++;
+      continue;
+    }
+    fs.rmSync(target, { recursive: entry.type === 'dir', force: true });
+    console.log(`  清理 ${target}（${entry.why}）`);
+    removed++;
+  }
+
+  removed ? inst.note(`已清理 ${removed} 项 V3 遗留产物`) : console.log('  无 V3 遗留产物');
+  for (const k of spec.keep || []) {
+    if (fs.existsSync(path.join(cursorDir, k.path))) inst.note(`保留 ~/.cursor/${k.path}：${k.why}`);
+  }
+}
+
 /** 只清理**同一平台**上次装的文件：同一仓库可能同时装了 cursor 与 claude，不能互删 */
 function pruneStale(inst, base, previousFiles, current) {
   const now = new Set(current.map((f) => path.resolve(f)));
@@ -336,6 +374,9 @@ function main() {
 
   const inst = new Installer(args.dryRun);
   console.log(`安装 ${args.platform}（${args.project ? '项目级: ' + path.resolve(args.project) : '用户级'}）`);
+
+  // 先清理再安装：否则旧 Skills 目录会与新位置并存
+  if (args.migrate) migrateLegacy(inst, args.platform, Boolean(args.project));
 
   let base;
   switch (args.platform) {

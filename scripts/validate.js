@@ -72,6 +72,7 @@ function checkRequiredFiles() {
     'core/guard/evaluate.test.js',
     'core/hooks/format-edited.js',
     'core/mcp/servers.json',
+    'core/migration/legacy-v3.json',
     'adapters/cursor/hooks/hooks.json',
     'adapters/cursor/hooks/guard.js',
     'adapters/cursor/rules/engineering.mdc',
@@ -394,20 +395,15 @@ function doctorMcp(engine) {
 function doctorStale() {
   section('残留与漂移');
   const home = os.homedir();
-  const staleTargets = [
-    ['.cursor/os', 'V3 的 os/ 文档树，无运行时消费者'],
-    ['.cursor/rules/ai-os-engineering.mdc', '已被 engineering.mdc 取代'],
-    ['.cursor/rules/linux-cpp-python-engineer.mdc', '已由 Skill 的 paths 字段取代'],
-    ['.cursor/skills-profile.json', '无消费者的索引文件'],
-    ['.cursor/skills/skills-profile.json', '无消费者的索引文件'],
-    ['.cursor/hooks/guard-shell.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
-    ['.cursor/hooks/guard-mcp.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
-    ['.cursor/hooks/scan-secrets.js', 'V3 硬编码规则的 hook，已被 guard.js 取代'],
-    ['.cursor/hooks/inject-os-context.js', '已被 session-start.js 取代'],
-  ];
+
+  // 与 install.js --migrate 共用同一份清单
+  const spec = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'migration', 'legacy-v3.json'), 'utf8'));
   let found = 0;
-  for (const [rel, why] of staleTargets) {
-    if (fs.existsSync(path.join(home, rel))) { warn(`残留 ~/${rel}（${why}）`); found++; }
+  for (const entry of spec.cursor || []) {
+    if (fs.existsSync(path.join(home, '.cursor', entry.path))) {
+      warn(`残留 ~/.cursor/${entry.path}（${entry.why}）`);
+      found++;
+    }
   }
 
   const agentsDir = path.join(home, '.cursor', 'agents');
@@ -416,7 +412,8 @@ function doctorStale() {
     if (junk.length) { warn(`~/.cursor/agents 含非 .md 文件: ${junk.join(', ')}`); found++; }
   }
 
-  if (!found) ok('无已知残留');
+  if (found) console.log(`  提示  上述 ${found} 项可用 node scripts/install.js --platform cursor --target user --migrate 清理`);
+  else ok('无已知残留');
   console.log('  提示  Cursor 设置里的 User Rules 存在数据库中，脚本读不到。');
   console.log('        请手工确认它没有重复 AGENTS.md 的人设、也没有强制八段输出模板。');
 }
