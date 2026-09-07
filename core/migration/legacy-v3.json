@@ -1,0 +1,25 @@
+{
+  "version": 4,
+  "description": "V3 遗留产物清单。install.js --migrate 据此清理，validate.js --doctor 据此告警——同一份清单，避免两处漂移。V3 用 restore.ps1 安装且不写 manifest，因此 --prune 无法覆盖这些文件。",
+  "cursor": [
+    { "path": "os", "type": "dir", "why": "V3 的 os/ 文档树，无运行时消费者" },
+    { "path": "rules/ai-os-engineering.mdc", "type": "file", "why": "已被 engineering.mdc 取代" },
+    { "path": "rules/linux-cpp-python-engineer.mdc", "type": "file", "why": "已由 Skill 的 paths 字段取代" },
+    { "path": "skills", "type": "dir", "why": "Skills 已迁到 ~/.agents/skills；不删会与新位置重复出现在选择器里" },
+    { "path": "skills-profile.json", "type": "file", "why": "无消费者的索引文件" },
+    { "path": "hooks/guard-shell.js", "type": "file", "why": "V3 硬编码规则的 hook，已被 guard.js 取代" },
+    { "path": "hooks/guard-mcp.js", "type": "file", "why": "V3 硬编码规则的 hook，已被 guard.js 取代" },
+    { "path": "hooks/scan-secrets.js", "type": "file", "why": "V3 硬编码规则的 hook，已被 guard.js 取代" },
+    { "path": "hooks/inject-os-context.js", "type": "file", "why": "已被 session-start.js 取代" },
+    { "path": "agents/README.md", "type": "file", "why": "Cursor 会把 agents/ 下的 .md 当 Subagent 定义解析" },
+    { "path": "agents/_fix-python-expert.js", "type": "file", "why": "一次性脚本，不该留在 agents/ 目录" },
+    { "path": "agents/_write-subagent.js", "type": "file", "why": "一次性脚本，不该留在 agents/ 目录" },
+    { "path": "AGENTS.md", "type": "file", "why": "V3 拷到用户目录的参考副本；契约应留在各仓库自己的 AGENTS.md" }
+  ],
+  "keep": [
+    { "path": "agents/linux-c-resume-coach.md", "why": "与工程无关但你在用；备份在 extras/，如需移除请手工删" },
+    { "path": "mcp.json", "why": "含凭据，脚本不改写；由 --doctor 体检后人工处理" },
+    { "path": "skills-cursor", "why": "Cursor 内置 Skills，不属于本仓库" },
+    { "path": "plugins", "why": "Cursor 插件目录" }
+  ]
+}
