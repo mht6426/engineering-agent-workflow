@@ -363,6 +363,42 @@ function installGeneric(inst, args) {
   return base;
 }
 
+/**
+ * 完成性校验。安装可能被中断（进程被杀、磁盘满、权限不足），
+ * 而"装了一半"比"没装"更危险：Skills 缺失不会报错，只会让 agent 静默变笨。
+ */
+function verifyInstall(inst, base) {
+  const sourceSkills = walkCount(path.join(ROOT, 'skills'));
+  const writtenSkills = inst.written.filter((f) => path.basename(f) === 'SKILL.md').length;
+  const problems = [];
+
+  if (writtenSkills !== sourceSkills) {
+    problems.push(`Skill 数不符：源 ${sourceSkills} 个，实际写入 ${writtenSkills} 个`);
+  }
+  const absent = inst.written.filter((f) => !fs.existsSync(f));
+  if (absent.length) {
+    problems.push(`${absent.length} 个文件未落盘，例如 ${path.relative(base, absent[0])}`);
+  }
+
+  if (problems.length) {
+    console.error('\n安装未完成:');
+    for (const p of problems) console.error('  -', p);
+    console.error('请重新运行安装命令；若用了管道，注意 PowerShell 的 Select-Object -First 会终止上游进程。');
+    return false;
+  }
+  console.log(`\n校验通过: ${inst.written.length} 个文件已落盘，含 ${writtenSkills} 个 Skill`);
+  return true;
+}
+
+function walkCount(dir) {
+  let n = 0;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.isDirectory()) n += walkCount(path.join(dir, ent.name));
+    else if (ent.name === 'SKILL.md') n++;
+  }
+  return n;
+}
+
 function main() {
   const args = parseArgs(process.argv);
   if (args.help || !args.platform) { usage(); process.exit(args.platform ? 0 : 1); }
@@ -400,6 +436,8 @@ function main() {
     fs.writeFileSync(manifestPath, `${JSON.stringify(previous, null, 2)}\n`);
     console.log('  写入', manifestPath);
   }
+
+  if (!args.dryRun && !verifyInstall(inst, base)) process.exit(1);
 
   if (inst.notes.length) {
     console.log('\n注意:');

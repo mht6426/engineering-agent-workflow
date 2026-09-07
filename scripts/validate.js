@@ -418,6 +418,29 @@ function doctorStale() {
   console.log('        请手工确认它没有重复 AGENTS.md 的人设、也没有强制八段输出模板。');
 }
 
+/** manifest 记录的文件是否都还在：能同时抓到"安装被中断"和"事后被误删" */
+function doctorManifest() {
+  section('安装完整性');
+  const manifestPath = path.join(os.homedir(), '.agent-workflow-manifest.json');
+  if (!fs.existsSync(manifestPath)) {
+    warn('未找到用户级 manifest——本机可能从未用 install.js 安装过');
+    return;
+  }
+  let manifest;
+  try { manifest = readJson(manifestPath); } catch (e) { fail(`manifest 非法: ${e.message}`); return; }
+
+  for (const [platform, info] of Object.entries(manifest.platforms || {})) {
+    const files = info.files || [];
+    const missing = files.filter((f) => !fs.existsSync(path.join(os.homedir(), f)));
+    if (missing.length) {
+      fail(`${platform}: manifest 记录 ${files.length} 个文件，${missing.length} 个已丢失（例如 ${missing[0]}）`);
+      console.log('        安装可能被中断或文件被误删，请重新运行 install.js');
+    } else {
+      ok(`${platform}: ${files.length} 个文件齐备（安装于 ${(info.installedAt || '').slice(0, 19)}）`);
+    }
+  }
+}
+
 function doctorSkills() {
   section('Skills 落位');
   const locations = [
@@ -445,6 +468,7 @@ function main() {
     const engine = doctorGuard();
     doctorHooks();
     doctorMcp(engine);
+    doctorManifest();
     doctorSkills();
     doctorStale();
   } else {
