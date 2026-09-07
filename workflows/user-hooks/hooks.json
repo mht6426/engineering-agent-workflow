@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "node ./hooks/inject-os-context.js",
+        "timeout": 5
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node ./hooks/guard-shell.js",
+        "failClosed": false,
+        "timeout": 5
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "node ./hooks/scan-secrets.js",
+        "matcher": "UserPromptSubmit",
+        "failClosed": false,
+        "timeout": 3
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "node ./hooks/guard-mcp.js",
+        "failClosed": true,
+        "timeout": 5
+      }
+    ]
+  }
+}
