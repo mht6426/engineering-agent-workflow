@@ -70,8 +70,8 @@ Skill 内含 `## Context`（该收集什么）与 `## Verification`（凭什么�
 ## 本仓库的 build / test
 
 ```bash
-node --test core/guard/evaluate.test.js   # 门禁判定引擎
-node scripts/validate.js                  # 结构与一致性校验
+npm test                                  # 门禁判定引擎 + 安装器（node --test）
+node scripts/validate.js                  # 结构与一致性校验（含跑全部单测）
 node scripts/validate.js --doctor         # 体检本机实际生效的配置
 node evals/runner.js --list               # 行为回归用例
 node scripts/install.js --help            # 安装到平台
