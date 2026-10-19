@@ -53,10 +53,25 @@ function evaluateShell(command, policy = loadPolicy()) {
   }
   for (const rule of shell.ask || []) {
     if (ruleMatches(rule, command)) {
-      return { decision: 'ask', reason: rule.message, ruleId: rule.id };
+      return { decision: 'ask', reason: rule.message, ruleId: rule.id, ...(rule.fallback ? { fallback: rule.fallback } : {}) };
     }
   }
   return ALLOW();
+}
+
+/**
+ * 把引擎判定落到具体平台。有的平台在某些事件上不执行 ask（返回 ask 等于放行），
+ * 这时按规则的 fallback（缺省 platforms.<p>.askFallback）改判，避免"确认"静默变成"放行"。
+ * @param {{decision: string}} result 引擎原始判定
+ * @param {string} platform cursor | claude | codex
+ * @param {string} event shell | mcp | ...
+ */
+function resolveForPlatform(result, platform, event, policy = loadPolicy()) {
+  if (!result || result.decision !== 'ask') return result;
+  const cfg = (policy.platforms || {})[platform];
+  if (!cfg || !(cfg.askUnenforced || []).includes(event)) return result;
+  const decision = result.fallback || cfg.askFallback || 'deny';
+  return { ...result, decision, degradedFrom: 'ask' };
 }
 
 /** 去掉平台加的前缀/命名空间，拿到裸工具名 */
@@ -154,6 +169,22 @@ function evaluateFileRead(filePath, policy = loadPolicy()) {
 }
 
 /**
+ * 文件写入判定：agent 不得改写自身门禁配置、凭据目录与 shell 启动脚本。
+ * @param {string} filePath 绝对或相对路径
+ */
+function evaluateFileWrite(filePath, policy = loadPolicy()) {
+  const cfg = policy.fileWrite || {};
+  const normalized = String(filePath || '').replace(/\\/g, '/');
+  if (!normalized) return ALLOW();
+  for (const glob of cfg.deny || []) {
+    if (globToRegExp(glob).test(normalized)) {
+      return { decision: 'deny', reason: cfg.message || '该路径被策略禁止写入', ruleId: `file-write:${glob}` };
+    }
+  }
+  return ALLOW();
+}
+
+/**
  * 密钥扫描。block 级命中即拦截，warn 级只提示。
  * @param {string} text 任意文本（提示词、粘贴内容）
  */
@@ -173,12 +204,75 @@ function scanSecrets(text, policy = loadPolicy()) {
   };
 }
 
+const SALVAGE_KEYS = [
+  'hook_event_name',
+  'tool_name',
+  'command',
+  'file_path',
+  'path',
+  'target_file',
+  'target_notebook',
+  'mcp_server_name',
+  'url',
+];
+
+/**
+ * 解析 hook stdin，容忍平台侧的输入损坏。
+ * 实测 Cursor 在中文 Windows 上：stdin 带 UTF-8 BOM；非 ASCII 文本被按 GBK 误解码再转回 UTF-8，
+ * 奇数字节的中文会吞掉紧随的一个字节（如 `\"` 的反斜杠），JSON 随之损坏。
+ * 解析失败时只抢救策略需要的 ASCII 字段，且保留所有出现：文件内容里伪造的字段只会增加候选，
+ * 不会顶替真实值。
+ * @returns {object} 正常解析结果，或 { __salvaged: {key: string[]}, __text }；连事件名都找不到时抛错
+ */
+function parseHookInput(raw) {
+  const text = (Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw || '')).replace(/^\uFEFF/, '');
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    const fields = {};
+    for (const key of SALVAGE_KEYS) {
+      const re = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, 'g');
+      const values = [];
+      for (const m of text.matchAll(re)) {
+        let v = m[1];
+        try { v = JSON.parse(`"${v}"`); } catch { /* 转义本身被破坏时保留原文 */ }
+        values.push(v);
+      }
+      if (values.length) fields[key] = [...new Set(values)];
+    }
+    // 损坏可能让 command 字符串提前闭合、藏住后半段（如 `echo "在" && rm -rf /`）：
+    // 从值起点到其后每个引号各截一段作候选，真实结尾必在其中
+    const spans = [];
+    for (const m of text.matchAll(/"command"\s*:\s*"/g)) {
+      const start = m.index + m[0].length;
+      for (let i = text.indexOf('"', start); i !== -1 && spans.length < 256; i = text.indexOf('"', i + 1)) {
+        spans.push(text.slice(start, i).replace(/\\(["\\])/g, '$1'));
+      }
+    }
+    if (spans.length) fields.command = [...new Set([...(fields.command || []), ...spans])];
+    if (!fields.hook_event_name) throw new Error(`输入不是合法 JSON，且找不到事件名：${err.message}`);
+    return { __salvaged: fields, __text: text };
+  }
+}
+
+const SEVERITY = { allow: 0, ask: 1, deny: 2 };
+
+/** 多个判定结果取最严（deny > ask > allow） */
+function mostRestrictive(results) {
+  return results.reduce((a, b) => ((SEVERITY[b.decision] || 0) > (SEVERITY[a.decision] || 0) ? b : a), ALLOW());
+}
+
 module.exports = {
   loadPolicy,
+  parseHookInput,
+  mostRestrictive,
   evaluateShell,
   evaluateMcp,
   evaluateFileRead,
+  evaluateFileWrite,
   scanSecrets,
+  resolveForPlatform,
   normalizeToolName,
   globToRegExp,
   DEFAULT_POLICY_PATH,
@@ -197,6 +291,7 @@ if (require.main === module) {
     switch (input.type) {
       case 'mcp': result = evaluateMcp(input); break;
       case 'file-read': result = evaluateFileRead(input.path); break;
+      case 'file-write': result = evaluateFileWrite(input.path); break;
       case 'secrets': result = scanSecrets(input.text); break;
       default: result = evaluateShell(input.command);
     }

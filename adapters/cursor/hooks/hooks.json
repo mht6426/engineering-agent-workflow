@@ -8,6 +8,9 @@
     "beforeShellExecution": [
       { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": true, "timeout": 5 }
     ],
+    "preToolUse": [
+      { "command": "node {{HOOKS_DIR}}/guard.js", "matcher": "Write|Delete|StrReplace|Edit|MultiEdit|EditNotebook", "failClosed": true, "timeout": 5 }
+    ],
     "beforeMCPExecution": [
       { "command": "node {{HOOKS_DIR}}/guard.js", "failClosed": true, "timeout": 5 }
     ],

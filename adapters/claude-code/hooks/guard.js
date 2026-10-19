@@ -2,23 +2,30 @@
 'use strict';
 
 /**
- * Claude Code Hooks → 平台无关判定引擎的适配 shim。
+ * Claude Code / Codex PreToolUse → 平台无关判定引擎的适配 shim。
  *
- * 与 Cursor 版共用 core/guard/evaluate.js 与同一份 policy，只有输入/输出格式不同：
+ * 两个平台的 hook 协议同形，共用本文件，用 --platform 区分（缺省 claude）：
  *   输入:  { hook_event_name, tool_name, tool_input: {...} }
  *   输出:  { hookSpecificOutput: { hookEventName, permissionDecision, permissionDecisionReason } }
  *
- * 注意 Claude Code 的语义：hook 返回 allow 只是跳过交互提示，
- * 不能越过 settings.json 里的 deny / ask 规则——所以这里只用来"收紧"，从不放宽。
+ * 只用来"收紧"，从不放宽：
+ * - 判定为 allow 时不输出任何内容，交回平台默认权限流程。显式返回 allow 会跳过
+ *   Claude Code 本该出现的权限提示，等于替用户自动批准
+ * - Codex 不支持 ask（返回 ask 会被记为 hook 失败并继续执行），shell 的 ask 按策略降级；
+ *   MCP 的 ask 不输出，交给 Codex 原生审批
  */
 
 const path = require('path');
 const fs = require('fs');
 
+const platformArg = process.argv.indexOf('--platform');
+const PLATFORM = platformArg > 0 ? String(process.argv[platformArg + 1] || 'claude') : 'claude';
+
 function resolveEngine() {
   const candidates = [
     process.env.AGENT_GUARD_ROOT && path.join(process.env.AGENT_GUARD_ROOT, 'guard', 'evaluate.js'),
     path.join(__dirname, '..', 'core', 'guard', 'evaluate.js'), // 安装后：.claude/core + .claude/hooks
+    path.join(__dirname, '..', '..', '.agents', 'core', 'guard', 'evaluate.js'), // codex：.codex/hooks + .agents/core
     path.join(__dirname, '..', '..', '..', 'core', 'guard', 'evaluate.js'), // 仓库内
   ].filter(Boolean);
   const found = candidates.find((p) => fs.existsSync(p));
@@ -31,7 +38,7 @@ const readStdin = () =>
     let data = '';
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (c) => { data += c; });
-    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('end', () => resolve(data.replace(/^\uFEFF/, '')));
   });
 
 function emit(decision, reason) {
@@ -44,49 +51,82 @@ function emit(decision, reason) {
   }));
 }
 
-/** 把 Claude 的工具调用映射到引擎的判定入口 */
+function deny(reason) {
+  // exit 2 + stderr 阻断，优先级高于 settings 里的 allow 规则；两个平台都认
+  process.stderr.write(`${reason}\n`);
+  emit('deny', reason);
+  process.exit(2);
+}
+
+/** Codex apply_patch 的 command 是补丁正文，从文件头里取出所有目标路径 */
+function patchTargets(patch) {
+  return [...String(patch || '').matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1].trim());
+}
+
+const WRITE_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit)$/i;
+
+/** 把工具调用映射到引擎的判定入口，返回 { result, event } */
 function evaluate(engine, toolName, toolInput) {
   const tool = String(toolName || '');
+  const allow = { decision: 'allow', reason: '', ruleId: null };
 
   if (/^Bash$/i.test(tool)) {
-    return engine.evaluateShell(toolInput.command || '');
+    return { result: engine.evaluateShell(toolInput.command || ''), event: 'shell' };
   }
   if (/^(Read|NotebookRead)$/i.test(tool)) {
-    return engine.evaluateFileRead(toolInput.file_path || toolInput.path || '');
+    return { result: engine.evaluateFileRead(toolInput.file_path || toolInput.path || ''), event: 'read' };
+  }
+  if (WRITE_TOOLS.test(tool) && engine.evaluateFileWrite) {
+    return { result: engine.evaluateFileWrite(toolInput.file_path || toolInput.notebook_path || ''), event: 'write' };
+  }
+  if (/^apply_patch$/i.test(tool) && engine.evaluateFileWrite) {
+    for (const target of patchTargets(toolInput.command)) {
+      const r = engine.evaluateFileWrite(target);
+      if (r.decision === 'deny') return { result: r, event: 'write' };
+    }
+    return { result: allow, event: 'write' };
   }
   if (tool.startsWith('mcp__')) {
-    // Claude 的 MCP 工具名形如 mcp__<server>__<tool>
+    // MCP 工具名形如 mcp__<server>__<tool>
     const [, server, mcpTool] = tool.split('__');
-    return engine.evaluateMcp({ server, tool: mcpTool });
+    return { result: engine.evaluateMcp({ server, tool: mcpTool }), event: 'mcp' };
   }
-  return { decision: 'allow', reason: '', ruleId: null };
+  return { result: allow, event: 'other' };
 }
 
 readStdin().then((raw) => {
   let input = {};
-  try { input = raw ? JSON.parse(raw) : {}; } catch { emit('allow', ''); return; }
+  try { input = raw ? JSON.parse(raw) : {}; } catch (err) {
+    const msg = `门禁无法解析 hook 输入：${err.message}`;
+    if (PLATFORM === 'claude') emit('ask', msg);
+    else deny(`${msg}，已拦截`);
+    return;
+  }
 
+  const toolName = input.tool_name || input.toolName;
   const engine = resolveEngine();
   if (!engine) {
-    emit('ask', '安全门禁未就绪：未找到 core/guard/evaluate.js，请重新运行 scripts/install.js');
+    const msg = '安全门禁未就绪：未找到 core/guard/evaluate.js，请重新运行 scripts/install.js';
+    if (PLATFORM === 'claude') emit('ask', msg);
+    else if (/^Bash$/i.test(String(toolName || ''))) deny(msg);
     return;
   }
 
-  const result = evaluate(engine, input.tool_name || input.toolName, input.tool_input || input.toolInput || {});
+  const { result: raw0, event } = evaluate(engine, toolName, input.tool_input || input.toolInput || {});
+  const result = engine.resolveForPlatform ? engine.resolveForPlatform(raw0, PLATFORM, event) : raw0;
 
   if (result.decision === 'deny') {
-    // 用 exit 2 + stderr 阻断，优先级高于 settings 里的 allow 规则
-    process.stderr.write(`安全策略拒绝（${result.ruleId}）：${result.reason}。请改用安全替代方案。\n`);
-    emit('deny', `${result.reason}（规则 ${result.ruleId}）`);
-    process.exit(2);
+    const reason = result.degradedFrom === 'ask'
+      ? `该操作需要人工确认（${result.ruleId}）：${result.reason}。当前平台无法弹出确认，已按策略拒绝。请把完整命令和理由告诉用户，由用户在自己的终端执行；不要换写法绕过。`
+      : `安全策略拒绝（${result.ruleId}）：${result.reason}。请改用安全替代方案。`;
+    deny(reason);
   }
 
-  if (result.decision === 'ask') {
+  if (result.decision === 'ask' && PLATFORM === 'claude') {
     emit('ask', `${result.reason}（规则 ${result.ruleId}）`);
-    return;
   }
-
-  emit('allow', result.reason || '');
+  // allow，以及 Codex 上剩余的 ask：不输出，交回平台默认权限流程
 }).catch((err) => {
-  emit('ask', `门禁脚本异常，请人工确认：${err.message}`);
+  if (PLATFORM === 'claude') emit('ask', `门禁脚本异常，请人工确认：${err.message}`);
+  else deny(`门禁脚本异常，已拦截：${err.message}`);
 });

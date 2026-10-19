@@ -16,6 +16,7 @@ gdb-live-*.txt
 perf.data*
 *.svg
 .agent-workflow-manifest.json
+evals/results/
 
 .cursor/
 .claude/

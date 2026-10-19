@@ -29,7 +29,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|NotebookRead",
+        "matcher": "Bash|Read|NotebookRead|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           { "type": "command", "command": "node {{HOOKS_DIR}}/guard.js", "timeout": 5 }
         ]

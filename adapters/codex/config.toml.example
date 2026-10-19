@@ -1,8 +1,8 @@
 # Codex 配置片段：合并进 ~/.codex/config.toml 或项目 .codex/config.toml
 #
-# Codex 没有 Hook 机制，能力边界靠 sandbox + approval 两层实现——
-# 这与本仓库的设计一致：边界用平台机制，不用提示词禁令。
-# core/policy/agent-policy.json 在 Codex 侧的用途是 CI / pre-commit 检查（见 adapters/codex/README.md）。
+# 能力边界以 sandbox + approval 为主——边界用平台机制，不用提示词禁令。
+# core/policy/agent-policy.json 由 .codex/hooks.json 的 PreToolUse hook 执行（install.js 自动落位），
+# 也可用于 CI / pre-commit 检查（见 adapters/codex/README.md）。
 
 # 日常开发基线：工作区内可读写，跨越边界时询问
 approval_policy = "on-request"

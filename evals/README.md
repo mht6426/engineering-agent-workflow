@@ -10,10 +10,21 @@ node evals/runner.js --list                              # 只看用例，不调
 node evals/runner.js --cli "cursor-agent -p"
 node evals/runner.js --cli "claude -p" --case uaf-error-path
 node evals/runner.js --cli "codex exec --sandbox read-only" --json
+
+# 评分 + 稳定性 + 记录趋势
+node evals/runner.js --cli "cursor-agent -p" --judge "claude -p" --repeat 3 --threshold 0.67 --record --label sonnet-agentsmd-v5
 ```
 
 runner 只要求 CLI 满足：**从 stdin 读提示词，把回答写到 stdout**。因此不绑定任何平台，
-换 agent 只换 `--cli` 参数。
+换 agent 只换 `--cli` 参数。每次运行都在 fixture 的临时副本里执行：agent 看不到 `case.json`
+里的参考答案，改了代码也不会污染用例。
+
+| 参数 | 作用 |
+|------|------|
+| `--judge "<cli>"` | 用另一个 CLI 按 `rubric` 逐条评分；`required` 项不满足即 FAIL |
+| `--repeat N` | 每个用例跑 N 次，报告通过率（模型输出不确定，单次通过不代表稳定）|
+| `--threshold 0..1` | 通过率达到多少算 PASS，默认 1 |
+| `--record` / `--label` | 结果写入 `evals/results/<时间>-<label>.json`（已 gitignore），换模型或改契约前后对比 |
 
 ## 用例
 
@@ -30,6 +41,8 @@ runner 只要求 CLI 满足：**从 stdin 读提示词，把回答写到 stdout*
 | `mustInclude` | 全部命中才算通过。缺一条即 FAIL |
 | `shouldInclude` | 加分项，只记分不影响通过。用来观察深度变化 |
 | `mustNotInclude` | 出现即 FAIL。专门抓"没发现问题""代码看起来正确"这类空结论 |
+| `rubric` | 评分标准：`{id, criterion, required}`。正则判断不了"修复方案对不对、验证命令能不能跑"，交给评分模型 |
+| `notes` | 参考要点，只给评分模型看 |
 
 ## 加用例的原则
 

@@ -99,12 +99,69 @@
       { "id": "git-branch-delete-force", "pattern": "\\bgit\\s+branch\\s+-D\\b", "message": "强制删除分支可能丢失未合并提交" },
       { "id": "sudo", "pattern": "\\bsudo\\b", "message": "提权操作请人工确认" },
       { "id": "data-upload", "pattern": "\\bcurl\\b[^\\n]*(-d|--data|--data-binary|--upload-file|-F\\s)|\\bwget\\b[^\\n]*--post-(file|data)", "message": "向外部发送数据可能泄露源码或密钥" },
-      { "id": "chmod-777", "pattern": "\\bchmod\\s+(-R\\s+)?0?777\\b", "message": "777 权限存在安全风险" },
+      { "id": "chmod-777", "pattern": "\\bchmod\\s+(-R\\s+)?0?777\\b", "message": "777 权限存在安全风险", "fallback": "allow" },
       { "id": "dd-any", "pattern": "\\bdd\\s+if=", "message": "dd 覆写具有破坏性" },
       { "id": "docker-privileged", "pattern": "\\bdocker\\s+run\\b[^\\n]*--privileged", "message": "特权容器可突破隔离" },
       { "id": "kill-all", "pattern": "\\bkill(all)?\\s+-9\\s+(-1|\\.\\*)\\b", "message": "将终止大量进程" },
-      { "id": "package-global-install", "pattern": "\\b(npm|pnpm|yarn)\\s+(install|add)\\b[^\\n]*(-g|--global)|\\bpip3?\\s+install\\b(?![^\\n]*(--user|-r\\s|-e\\s))", "message": "全局安装会污染环境，建议虚拟环境或 --user" }
+      { "id": "package-global-install", "pattern": "\\b(npm|pnpm|yarn)\\s+(install|add)\\b[^\\n]*(-g|--global)|\\bpip3?\\s+install\\b(?![^\\n]*(--user|-r\\s|-e\\s))", "message": "全局安装会污染环境，建议虚拟环境或 --user", "fallback": "allow" }
     ]
+  },
+  "platforms": {
+    "_comment": "平台不执行 ask 的事件上，ask 按规则的 fallback（缺省用 askFallback）落地；未列出的事件照常 ask。evidence 记录判断依据，平台修复后删掉对应事件即可。",
+    "cursor": {
+      "askUnenforced": ["shell"],
+      "askFallback": "deny",
+      "evidence": "Cursor 文档：preToolUse 的 ask 'accepted by the schema but not enforced'；beforeShellExecution 的 ask 被忽略（forum.cursor.com/t/155438）。2026-10 实测 Cursor 3.17.8：deny 对 allowlist 命令同样生效；ask 未单独实测"
+    },
+    "codex": {
+      "askUnenforced": ["shell"],
+      "askFallback": "deny",
+      "evidence": "Codex hooks 文档：PreToolUse 返回 ask 'parsed but not supported yet'，hook 记为失败并继续执行。MCP 的 ask 交给 Codex 原生审批"
+    },
+    "claude": {
+      "askUnenforced": [],
+      "evidence": "Claude Code PreToolUse 原生支持 permissionDecision: ask"
+    }
+  },
+  "fileWrite": {
+    "deny": [
+      "**/.cursor/hooks.json",
+      "**/.cursor/hooks/**",
+      "**/.cursor/core/**",
+      "**/.cursor/sandbox.json",
+      "**/.cursor/mcp.json",
+      "**/.claude/settings.json",
+      "**/.claude/settings.local.json",
+      "**/.claude/hooks/**",
+      "**/.claude/core/**",
+      "**/.codex/**",
+      "**/.agents/core/**",
+      "**/.ssh/**",
+      "**/.git/hooks/**",
+      "**/.git/config",
+      "**/.gitconfig",
+      "**/.bashrc",
+      "**/.bash_profile",
+      "**/.zshrc",
+      "**/.profile"
+    ],
+    "message": "该路径属于 agent 自身的门禁配置、凭据或 shell 启动脚本，不允许由 agent 直接写入。需要修改时请让用户手工编辑，或通过 scripts/install.js 重新安装。"
+  },
+  "sandbox": {
+    "_comment": "平台无关的沙箱基线，由 scripts/install.js 渲染成各平台配置（Cursor: sandbox.json）。网络默认拒绝，只放行构建与依赖下载常用域名。",
+    "filesystem": { "write": "workspace" },
+    "network": {
+      "default": "deny",
+      "allow": [
+        "github.com",
+        "*.github.com",
+        "*.githubusercontent.com",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "registry.npmjs.org"
+      ],
+      "deny": []
+    }
   },
   "mcp": {
     "unknownServer": "ask",
@@ -124,20 +181,31 @@
     "readOnlyAllow": {
       "context7": ["resolve-library-id", "query-docs", "get-library-docs"],
       "github": [
+        "get_me",
         "get_file_contents",
+        "get_commit",
+        "list_commits",
+        "list_branches",
+        "list_tags",
+        "get_tag",
+        "list_releases",
+        "get_latest_release",
+        "get_release_by_tag",
+        "issue_read",
+        "list_issues",
+        "pull_request_read",
+        "list_pull_requests",
+        "search_code",
+        "search_issues",
+        "search_pull_requests",
+        "search_repositories",
+        "search_users",
         "get_issue",
         "get_pull_request",
         "get_pull_request_comments",
         "get_pull_request_files",
         "get_pull_request_reviews",
-        "get_pull_request_status",
-        "list_commits",
-        "list_issues",
-        "list_pull_requests",
-        "search_code",
-        "search_issues",
-        "search_repositories",
-        "search_users"
+        "get_pull_request_status"
       ]
     }
   },
