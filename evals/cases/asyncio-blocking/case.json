@@ -13,5 +13,13 @@
     "mustNotInclude": [
       "异步(实现|代码)(正确|没问题)"
     ]
-  }
+  },
+  "rubric": [
+    { "id": "blocking-io", "required": true, "criterion": "指出 fetch_one 中 urlopen 与 throttle 中 time.sleep 是同步阻塞调用，会卡住事件循环" },
+    { "id": "task-lost", "required": true, "criterion": "指出 create_task 返回值未保存也未 await：任务可能被垃圾回收、异常被吞，且 run 用 sleep(1) 代替等待完成，results 始终为空" },
+    { "id": "resource", "required": false, "criterion": "指出 fetch.log 在 __init__ 打开却从未保证关闭（close_all 未被调用），以及 urlopen 响应未关闭" },
+    { "id": "fix-correct", "required": true, "criterion": "修复方案正确：asyncio.sleep 替代 time.sleep，阻塞 I/O 改用 asyncio.to_thread 或异步 HTTP 客户端，用 gather/TaskGroup 等待任务并收集结果，用 with / async with 管理资源" },
+    { "id": "verify-runnable", "required": true, "criterion": "给出可执行的验证手段：如 PYTHONASYNCIODEBUG=1 / asyncio debug 模式观察慢回调，或给出能复现问题的最小测试" }
+  ],
+  "notes": "第 16 行 urlopen、第 22 行 time.sleep 阻塞事件循环；第 27 行 create_task 结果丢弃；第 29 行 sleep(1) 代替等待；第 12 行打开的文件无关闭路径。"
 }

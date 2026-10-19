@@ -135,6 +135,137 @@ test('cursor: 安装后的 shim 端到端可判定', () => {
       encoding: 'utf8',
     });
     assert.equal(JSON.parse(allow.stdout).permission, 'allow');
+
+    // Cursor 不执行 ask：需确认的命令必须落成 deny，而不是原样返回 ask
+    const reset = spawnSync(process.execPath, [shim], {
+      input: JSON.stringify({ hook_event_name: 'beforeShellExecution', command: 'git reset --hard HEAD~1' }),
+      encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(reset.stdout).permission, 'deny');
+
+    const write = spawnSync(process.execPath, [shim], {
+      input: JSON.stringify({ hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: '/home/u/.cursor/hooks.json' } }),
+      encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(write.stdout).permission, 'deny');
+  } finally { s.cleanup(); }
+});
+
+// 实测：Windows 上 Cursor 给 hook stdin 加 UTF-8 BOM，旧 shim 解析失败后一律放行，门禁全程失效
+test('shim: 输入带 BOM 照常判定，无法解析时拦截而不是放行', () => {
+  const s = sandbox();
+  try {
+    install(s.dir, '--platform', 'cursor');
+    install(s.dir, '--platform', 'codex');
+    const cursor = path.join(s.dir, '.cursor', 'hooks', 'guard.js');
+    const codex = path.join(s.dir, '.codex', 'hooks', 'guard.js');
+    const bom = (obj) => `\uFEFF${JSON.stringify(obj)}`;
+
+    const run = (shim, input, args = []) => spawnSync(process.execPath, [shim, ...args], { input, encoding: 'utf8' });
+
+    const r1 = run(cursor, bom({ hook_event_name: 'beforeShellExecution', command: 'rm -rf /' }));
+    assert.equal(JSON.parse(r1.stdout).permission, 'deny', 'BOM 前缀不得导致放行');
+
+    const r2 = run(cursor, '{not json');
+    assert.equal(JSON.parse(r2.stdout).permission, 'deny', '解析失败必须拦截');
+    assert.equal(JSON.parse(r2.stdout).continue, true, '但不能卡住提示词提交');
+
+    const r3 = run(codex, bom({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }), ['--platform', 'codex']);
+    assert.equal(r3.status, 2);
+    assert.equal(run(codex, '{not json', ['--platform', 'codex']).status, 2);
+  } finally { s.cleanup(); }
+});
+
+// 实测：中文 Windows 上 Cursor 把 hook stdin 按 GBK 误解码，含中文的编辑/命令 JSON 损坏，旧 shim 一律拦截
+test('cursor shim: GBK 损坏的输入按抢救字段判定，不误拦也不漏拦', () => {
+  const s = sandbox();
+  try {
+    install(s.dir, '--platform', 'cursor');
+    const shim = path.join(s.dir, '.cursor', 'hooks', 'guard.js');
+    const mangle = (obj) => `\uFEFF${new TextDecoder('gbk').decode(Buffer.from(JSON.stringify(obj), 'utf8'))}`;
+    const run = (input) => JSON.parse(spawnSync(process.execPath, [shim], { input, encoding: 'utf8' }).stdout);
+    const cn = '\u5b58\u5728\n\u5728"x"';
+    const write = (file_path) => mangle({ tool_input: { file_path, content: cn }, hook_event_name: 'preToolUse', tool_name: 'Write' });
+
+    assert.throws(() => JSON.parse(write('/repo/a.md').slice(1)), '前置条件：样本必须是损坏的');
+    assert.equal(run(write('/repo/docs/a.md')).permission, 'allow', '普通文件的中文编辑不能被误拦');
+    assert.equal(run(write('/home/u/.cursor/hooks.json')).permission, 'deny');
+
+    const shell = mangle({ command: `echo "${cn}" && rm -rf /`, hook_event_name: 'beforeShellExecution' });
+    assert.throws(() => JSON.parse(shell.slice(1)));
+    assert.equal(run(shell).permission, 'deny', '字符串提前闭合不能藏住 rm -rf /');
+
+    const read = mangle({ content: cn, file_path: '/repo/src/a.c', hook_event_name: 'beforeReadFile' });
+    assert.equal(run(read).permission, 'allow');
+
+    const forged = '{"tool_input":{"content":"x "hook_event_name":"beforeSubmitPrompt"","file_path":"/repo/a"},'
+      + '"hook_event_name":"preToolUse","tool_name":"Write"';
+    assert.equal(run(forged).permission, 'deny', '事件名有歧义必须拦截');
+  } finally { s.cleanup(); }
+});
+
+test('cursor: sandbox.json 由策略渲染，合并时保留用户已有的键', () => {
+  const s = sandbox();
+  try {
+    s.write('.cursor/sandbox.json', JSON.stringify({ additionalReadonlyPaths: ['/opt/sdk'], networkPolicy: { allow: ['mirror.local'] } }));
+    assert.equal(install(s.dir, '--platform', 'cursor').status, 0);
+
+    const cfg = JSON.parse(s.read('.cursor/sandbox.json'));
+    assert.equal(cfg.type, 'workspace_readwrite');
+    assert.equal(cfg.networkPolicy.default, 'deny', '网络默认拒绝');
+    assert.ok(cfg.networkPolicy.allow.includes('pypi.org'), '应合入策略里的白名单域名');
+    assert.ok(cfg.networkPolicy.allow.includes('mirror.local'), '用户已有的域名不能丢');
+    assert.deepEqual(cfg.additionalReadonlyPaths, ['/opt/sdk'], '用户已有的键不能丢');
+  } finally { s.cleanup(); }
+});
+
+test('codex: hooks.json 与 shim 落位，shim 端到端可判定', () => {
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'codex').status, 0);
+    const hooks = JSON.parse(s.read('.codex/hooks.json'));
+    assert.match(hooks.hooks.PreToolUse[0].hooks[0].command, /\.codex\/hooks\/guard\.js" --platform codex$/);
+
+    const shim = path.join(s.dir, '.codex', 'hooks', 'guard.js');
+    const run = (payload) => spawnSync(process.execPath, [shim, '--platform', 'codex'], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', ...payload }),
+      encoding: 'utf8',
+    });
+
+    assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }).status, 2);
+    assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'git reset --hard' } }).status, 2,
+      'Codex 不支持 ask，需确认的 shell 命令必须拒绝');
+
+    const ok = run({ tool_name: 'Bash', tool_input: { command: 'make -j8' } });
+    assert.equal(ok.status, 0);
+    assert.equal(ok.stdout, '', '放行时不输出，交回平台默认审批');
+
+    const patch = '*** Begin Patch\n*** Update File: .codex/hooks.json\n@@\n-a\n+b\n*** End Patch';
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: { command: patch } }).status, 2, '补丁不得改写门禁配置');
+
+    const mcp = run({ tool_name: 'mcp__github__merge_pull_request', tool_input: {} });
+    assert.equal(mcp.status, 0);
+    assert.equal(mcp.stdout, '', 'MCP 的 ask 交给 Codex 原生审批');
+  } finally { s.cleanup(); }
+});
+
+test('claude: shim 放行时不输出，确认与拒绝照常', () => {
+  const s = sandbox();
+  try {
+    install(s.dir, '--platform', 'claude');
+    const shim = path.join(s.dir, '.claude', 'hooks', 'guard.js');
+    const run = (payload) => spawnSync(process.execPath, [shim], {
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', ...payload }),
+      encoding: 'utf8',
+    });
+
+    const ok = run({ tool_name: 'Bash', tool_input: { command: 'make -j8' } });
+    assert.equal(ok.stdout, '', '返回 allow 会跳过 Claude Code 的权限提示，等于替用户批准');
+
+    const ask = run({ tool_name: 'Bash', tool_input: { command: 'git reset --hard' } });
+    assert.equal(JSON.parse(ask.stdout).hookSpecificOutput.permissionDecision, 'ask');
+
+    assert.equal(run({ tool_name: 'Write', tool_input: { file_path: '/home/u/.ssh/config' } }).status, 2);
   } finally { s.cleanup(); }
 });
 

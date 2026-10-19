@@ -73,7 +73,8 @@ node scripts/validate.js --doctor     # 体检本机实际生效的配置
 | **Progressive disclosure** | `SKILL.md` 只留决策路径，长清单进 `reference/`，能自动化的进 `scripts/` |
 | **可度量** | 质量信号是 `evals/` 的行为回归与 `core/guard` 单测，不是"文件是否存在" |
 | **输出按问题缩放** | 简单问题直接答；八段模板只用于改代码 / 调试 / 正式审查 |
-| **门禁不静默失效** | 引擎缺失时降级为"人工确认"并在 sessionStart 明确告警，而不是假装通过 |
+| **门禁不静默失效** | 引擎缺失时拦截并在 sessionStart 明确告警；平台不执行 `ask` 时按策略改判，`--doctor` 直接跑已安装的 shim 验证 |
+| **沙箱为主、正则为辅** | `core/policy` 的 `sandbox` 段渲染成平台沙箱配置（网络默认拒绝）；正则门禁只负责明显危险命令的快速拒绝 |
 
 ## 验证
 
@@ -83,20 +84,22 @@ node scripts/validate.js                  # 结构与一致性，并跑全部单
 node scripts/validate.js --doctor         # 本机实际配置体检
 node evals/runner.js --list               # 行为回归用例
 node evals/runner.js --cli "claude -p"    # 换平台只换这个参数
+node evals/runner.js --cli "claude -p" --judge "claude -p" --repeat 3 --record --label baseline
 ```
 
 | 测试 | 覆盖 |
 |------|------|
-| `core/guard/evaluate.test.js` | 12 组：引号/通配绕过、`+refspec` 强推、系统目录、MCP 白名单、密钥误伤 |
-| `scripts/install.test.js` | 11 组：内容保留、幂等、跨平台并存不互删、占位符残留、dry-run、参数校验 |
+| `core/guard/evaluate.test.js` | 15 组：引号/通配绕过、`+refspec` 强推、系统目录、MCP 白名单、平台 ask 降级、自身配置写保护、密钥误伤 |
+| `scripts/install.test.js` | 14 组：内容保留、幂等、跨平台并存不互删、占位符残留、sandbox 合并、三个平台 shim 端到端、dry-run、参数校验 |
+| `evals/runner.test.js` | 2 组：fixture 隔离（agent 看不到参考答案）、rubric 必须项与重复运行通过率 |
 
 ## 平台差异
 
 | 平台 | 契约 | Skills 位置 | 边界机制 |
 |------|------|-------------|---------|
-| Cursor | 项目根 `AGENTS.md`（原生支持，含子目录） | `.agents/skills`、`~/.agents/skills` | Hooks（`beforeShellExecution` 等）|
-| Claude Code | `CLAUDE.md` 首行 `@AGENTS.md` 导入（**不原生读 AGENTS.md**）| `.claude/skills`、`~/.claude/skills` | `settings.json` permissions + PreToolUse hook |
-| Codex | 项目根 `AGENTS.md`（原生支持）| `.agents/skills`（官方位置）| sandbox + approval（无 Hook）|
+| Cursor | 项目根 `AGENTS.md`（原生支持，含子目录） | `.agents/skills`、`~/.agents/skills` | `sandbox.json` + Hooks（shell 的 `ask` 不生效，按策略改判）|
+| Claude Code | 无 `CLAUDE.md` 时直接读 `AGENTS.md`（v2.1.277+）；有则首行 `@AGENTS.md` 导入 | `.claude/skills`、`~/.claude/skills`（不读 `.agents/skills`）| `settings.json` permissions + PreToolUse hook |
+| Codex | 项目根 `AGENTS.md`（原生支持）| `.agents/skills`（官方位置）| sandbox + approval + PreToolUse hook（v0.117+，需 `/hooks` 信任）|
 
 细节见 `adapters/*/README.md`。
 

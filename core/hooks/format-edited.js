@@ -30,7 +30,7 @@ const readStdin = () =>
     let data = '';
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (c) => { data += c; });
-    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('end', () => resolve(data.replace(/^\uFEFF/, '')));
   });
 
 function extractPath(input) {
@@ -41,7 +41,16 @@ function extractPath(input) {
 readStdin()
   .then((raw) => {
     let input = {};
-    try { input = raw ? JSON.parse(raw) : {}; } catch { return; }
+    try {
+      input = require('../guard/evaluate.js').parseHookInput(raw);
+    } catch {
+      return;
+    }
+    if (input.__salvaged) {
+      const paths = input.__salvaged.file_path || [];
+      if (paths.length !== 1) return;
+      input = { file_path: paths[0] };
+    }
 
     const filePath = extractPath(input);
     if (!filePath || !fs.existsSync(filePath)) return;

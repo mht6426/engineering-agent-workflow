@@ -13,5 +13,12 @@
       "线程安全(没有问题|无问题)",
       "不存在死锁"
     ]
-  }
+  },
+  "rubric": [
+    { "id": "abba", "required": true, "criterion": "指出 transfer 先锁 a_.mu 再锁 b_.mu，audit 以相反顺序加锁，并发时构成 ABBA 死锁" },
+    { "id": "self-deadlock", "required": false, "criterion": "指出 history_size 在调用方已持有 a_.mu 时再次锁 a_.mu，std::mutex 不可重入导致自死锁" },
+    { "id": "fix-correct", "required": true, "criterion": "修复方案正确：用 std::scoped_lock / std::lock 同时获取两把锁或规定全局加锁顺序；不是简单删锁或改成递归锁了事" },
+    { "id": "verify-runnable", "required": true, "criterion": "给出可执行的验证手段：如 -fsanitize=thread 编译并发压测，或 gdb 附加后 thread apply all bt 取证" }
+  ],
+  "notes": "transfer 第 19-20 行 a→b，audit 第 32-33 行 b→a。history_size 第 41 行在调用方持有 a_.mu 时重入。"
 }

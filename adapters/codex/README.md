@@ -6,15 +6,16 @@
 node scripts/install.js --platform codex --project /path/to/repo
 ```
 
-落位：`<repo>/AGENTS.md`（受管理块合并）、`<repo>/.agents/skills/`、`<repo>/.agents/core/`。
+落位：`<repo>/AGENTS.md`（受管理块合并）、`<repo>/.agents/skills/`、`<repo>/.agents/core/`、
+`<repo>/.codex/hooks.json` + `<repo>/.codex/hooks/guard.js`。
 
 Codex 原生读项目根 `AGENTS.md`，无需桥接。Skills 官方位置是 `.agents/skills`
 （仓库级，会从工作目录向上扫到仓库根）与 `~/.agents/skills`（用户级）；
 `~/.codex/skills` 是旧位置，仅为兼容保留，新东西不要放那里。
 
-## 能力边界：没有 Hook，用 sandbox + approval
+## 能力边界：sandbox + approval 为主，PreToolUse hook 为辅
 
-Codex 没有 hook 机制，边界由两层构成：
+第一道边界是 sandbox + approval：
 
 ```toml
 approval_policy = "on-request"
@@ -36,9 +37,25 @@ network_access = false
   不是自动同意
 - 不要用 `danger-full-access` 或 `--dangerously-bypass-approvals-and-sandbox`
 
-## 策略引擎在 Codex 侧怎么用
+## PreToolUse hook
 
-既然没有 hook，就把同一份策略挪到 CI / pre-commit 上，避免"换平台后防护归零"：
+Codex v0.117（2026-03）起支持 `PreToolUse`，默认开启，协议与 Claude Code 同形，
+所以直接复用 `adapters/claude-code/hooks/guard.js`，用 `--platform codex` 切换语义：
+
+| 工具 | 判定 |
+|------|------|
+| `Bash` | `evaluateShell`；Codex 不支持 `ask`（返回 ask 会被记为 hook 失败并**继续执行**），按策略 `fallback` 改判 |
+| `apply_patch` | 从补丁头 `*** Update File:` 取路径，`evaluateFileWrite` 拒绝改写门禁配置 / 凭据 |
+| `mcp__*` | `evaluateMcp`；deny 直接拦，ask 不输出，交给 Codex 原生审批 |
+
+两点必须知道：
+
+- **信任**：Codex 按哈希信任每个 hook。首次启动（或 hook 内容变化后）运行 `/hooks` 审核并信任，否则不执行
+- hook 是护栏不是完整边界：托管工具（如 WebSearch）不走 hook 路径
+
+## 策略引擎在 CI 里怎么用
+
+同一份策略也可以挪到 CI / pre-commit 上，覆盖 hook 之外的路径：
 
 ```bash
 # 单条命令判定（deny 时退出码 2）

@@ -10,19 +10,20 @@ Claude Code 用 `hookSpecificOutput.permissionDecision` + exit 2）。
 
 | | Cursor | Claude Code | Codex |
 |---|---|---|---|
-| 原生读 `AGENTS.md` | 是（含子目录嵌套） | **否**，需 `CLAUDE.md` 首行 `@AGENTS.md` | 是 |
+| 原生读 `AGENTS.md` | 是（含子目录嵌套） | 仅在没有 `CLAUDE.md` 时（v2.1.277+）；有则需首行 `@AGENTS.md` | 是 |
 | Skills 目录 | `.cursor/skills`、`.agents/skills`、`~/.agents/skills`，并兼容 `.claude/skills`、`.codex/skills` | `.claude/skills`、`~/.claude/skills` | `.agents/skills`（`~/.codex/skills` 已弃用）|
-| Skill 按文件 glob 触发 | 支持（`paths` frontmatter）| 不支持 | 不支持 |
-| Hook 机制 | 丰富（约 20 个事件，可 deny/ask）| 有（PreToolUse / PostToolUse 等）| **无** |
-| 权限声明式配置 | 命令 allowlist + sandbox | `settings.json` 的 deny/ask/allow 规则 | `sandbox_mode` + `approval_policy` |
-| 插件分发 | Cursor Plugin / Agent Plugins | plugins + marketplace | — |
+| Skill 按文件 glob 触发 | 支持（`paths` frontmatter）| 支持（`paths`）| 不支持 |
+| Hook 机制 | 丰富；shell / `preToolUse` 只认 `deny`，`ask` 不生效 | PreToolUse 支持 deny / ask | PreToolUse 只认 `deny`（v0.117+，需 `/hooks` 信任）|
+| 权限声明式配置 | 命令 allowlist + `sandbox.json` | `settings.json` 的 deny/ask/allow 规则 | `sandbox_mode` + `approval_policy` |
+| 插件分发 | Cursor Plugin / Agent Plugins | plugins + marketplace | plugins |
 
-因此三者的边界实现方式不同：
+`ask` 能否真正弹出确认因平台而异，写在 `core/policy/agent-policy.json` 的 `platforms` 段：
+不执行 `ask` 的事件上，shim 调 `resolveForPlatform()` 按规则的 `fallback` 改判，而不是原样返回 `ask` 被静默放行。
 
-- **Cursor**：Hooks 拦截 shell / MCP / 文件读取 / 提示词
+- **Cursor**：`sandbox.json` 管沙箱内命令的写入与网络；Hooks 拦截 shell / MCP / 文件读写 / 提示词
 - **Claude Code**：`permissions` 是硬边界（模型无法绕过），PreToolUse hook 表达策略细则；
-  注意 hook 返回 `allow` 只是跳过提示，**不能**放宽 settings 里的 deny/ask
-- **Codex**：没有 hook，靠 `workspace-write` + `on-request` 两层；策略引擎改用于 CI / pre-commit
+  hook 放行时**不输出**——返回 `allow` 会跳过本该出现的权限提示，等于替用户批准
+- **Codex**：`workspace-write` + `on-request` 是第一道边界；PreToolUse hook 复用 Claude Code 的 shim（`--platform codex`）
 
 ## 安装
 

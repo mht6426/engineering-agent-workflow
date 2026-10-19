@@ -1,0 +1,18 @@
+{
+  "description": "engineering-agent-workflow 门禁：复用 Claude Code 同形 shim，规则在 .agents/core/policy。首次使用需在 Codex 里运行 /hooks 信任本 hook。",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|mcp__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/guard.js\" --platform codex",
+            "timeout": 10,
+            "statusMessage": "安全门禁检查"
+          }
+        ]
+      }
+    ]
+  }
+}

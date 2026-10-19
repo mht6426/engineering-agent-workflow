@@ -7,11 +7,15 @@
       "why": "库/框架文档。与源码冲突时以源码为准"
     },
     "github": {
-      "url": "https://api.githubcopilot.com/mcp/",
-      "why": "官方远程 GitHub MCP（OAuth，无需本地 PAT）",
+      "url": "https://api.githubcopilot.com/mcp/x/all/readonly",
+      "why": "官方远程 GitHub MCP（OAuth，无需本地 PAT）。readonly 端点由服务端移除全部写工具，比客户端工具名白名单可靠",
+      "write": {
+        "url": "https://api.githubcopilot.com/mcp/",
+        "why": "需要建 PR / 评论时临时切换；写工具调用仍由策略要求人工确认"
+      },
       "fallback": {
         "command": "docker",
-        "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+        "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server", "stdio", "--read-only"],
         "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_PERSONAL_ACCESS_TOKEN}" },
         "why": "无 OAuth 时的官方镜像；PAT 只授最小 scope"
       }

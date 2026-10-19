@@ -41,7 +41,8 @@ Skill 内含 `## Context`（该收集什么）与 `## Verification`（凭什么�
 安全策略是数据，不是提示词里的禁令：`core/policy/agent-policy.json`，判定引擎 `core/guard/evaluate.js`。由平台 Hook / 权限系统强制执行。
 
 - 不可逆操作（force push 受保护分支、递归删除家目录、格式化、裸写块设备）→ 拒绝
-- 破坏性但常用（`git reset --hard`、`sudo`、全局安装、外发数据）→ 人工确认
+- 破坏性但常用（`git reset --hard`、`sudo`、全局安装、外发数据）→ 人工确认；平台无法弹确认时（Cursor / Codex 的 shell hook）按策略改为拒绝——此时把完整命令交给用户执行，不要换写法绕过
+- 不改写自身门禁配置（`.cursor/hooks*`、`.claude/settings.json`、`.codex/`、`*/core/policy`）、`~/.ssh` 与 shell 启动脚本
 - MCP **默认拒绝未知**：只有登记在 `readOnlyAllow` 的只读工具直接放行
 - 凭据类文件不读入上下文；对话中检测到密钥即拦截
 

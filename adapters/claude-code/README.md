@@ -7,12 +7,12 @@ node scripts/install.js --platform claude --target user --prune
 node scripts/install.js --platform claude --project /path/to/repo
 ```
 
-## 关键事实：Claude Code 不原生读 AGENTS.md
+## 关键事实：有 CLAUDE.md 时不读 AGENTS.md
 
-截至 2026 年，Claude Code 只读 `CLAUDE.md`。所谓"没有 CLAUDE.md 时会回退读 AGENTS.md"
-的说法不在官方文档里，也不符合实际行为，**不要依赖**。
+Claude Code v2.1.277 起，仓库里**没有** `CLAUDE.md` 时会直接读 `AGENTS.md`；
+一旦存在 `CLAUDE.md`（大多数仓库都有），就只读 `CLAUDE.md`。Skills 仍只读 `.claude/skills`，不读 `.agents/skills`。
 
-正确做法是在 `CLAUDE.md` 首行导入（Anthropic 官方推荐，且是 Windows 上唯一不需额外权限的方式）：
+所以稳妥做法仍是在 `CLAUDE.md` 首行导入（兼容旧版本，且是 Windows 上唯一不需额外权限的方式）：
 
 ```markdown
 @AGENTS.md

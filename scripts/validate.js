@@ -80,6 +80,7 @@ function checkRequiredFiles() {
     'adapters/claude-code/hooks/guard.js',
     'adapters/claude-code/CLAUDE.md.tmpl',
     'adapters/codex/config.toml.example',
+    'adapters/codex/hooks.json',
     'evals/runner.js',
     'scripts/install.js',
     'scripts/install.test.js',
@@ -196,6 +197,17 @@ function checkPolicy() {
   const ids = [...(policy.shell?.deny || []), ...(policy.shell?.ask || [])].map((r) => r.id);
   const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
   if (dup.length) fail(`规则 id 重复: ${[...new Set(dup)].join(', ')}`);
+
+  for (const rule of policy.shell?.ask || []) {
+    if (rule.fallback && !['allow', 'deny'].includes(rule.fallback)) fail(`规则 ${rule.id} 的 fallback 非法: ${rule.fallback}`);
+  }
+  for (const [name, cfg] of Object.entries(policy.platforms || {})) {
+    if (name.startsWith('_')) continue;
+    if (cfg.askFallback && !['allow', 'deny'].includes(cfg.askFallback)) fail(`platforms.${name}.askFallback 非法`);
+    if ((cfg.askUnenforced || []).length && !cfg.evidence) warn(`platforms.${name} 声明了 askUnenforced 但没写 evidence`);
+  }
+  if (!policy.fileWrite?.deny?.length) warn('策略没有 fileWrite.deny——agent 可直接改写自身门禁配置');
+  if (policy.sandbox?.network?.default === 'allow') warn('sandbox.network.default 为 allow——沙箱内命令可访问任意外网');
 }
 
 function checkTests() {
@@ -223,6 +235,7 @@ function checkAdapters() {
     'adapters/cursor/hooks/hooks.json',
     'adapters/cursor/.cursor-plugin/plugin.json',
     'adapters/claude-code/settings.json',
+    'adapters/codex/hooks.json',
     'plugin.json',
     'core/mcp/servers.json',
   ];
@@ -282,6 +295,14 @@ function checkEvals() {
     }
     const fixtures = fs.readdirSync(dir).filter((f) => f !== 'case.json');
     if (!fixtures.length) fail(`${d.name} 没有 fixture 文件`);
+
+    if (!c.rubric?.length) warn(`${d.name} 没有 rubric——只能抓关键词，判断不了方案对错`);
+    else {
+      const rids = c.rubric.map((r) => r.id);
+      if (c.rubric.some((r) => !r.id || !r.criterion)) fail(`${d.name} 的 rubric 有条目缺少 id/criterion`);
+      if (rids.some((x, i) => rids.indexOf(x) !== i)) fail(`${d.name} 的 rubric id 重复`);
+      if (!c.rubric.some((r) => r.required)) warn(`${d.name} 的 rubric 没有必须项，评分不会影响通过与否`);
+    }
   }
   ok(`${dirs.length} 个 eval 用例结构合规`);
 }
@@ -355,10 +376,63 @@ function doctorHooks() {
   if (!Object.keys(cfg.hooks || {}).includes('beforeReadFile')) {
     warn('未配置 beforeReadFile——凭据类文件仍可能被读入上下文');
   }
+  if (!Object.keys(cfg.hooks || {}).includes('preToolUse')) {
+    warn('未配置 preToolUse——agent 的 Write/Delete 工具可直接改写门禁配置与 ~/.ssh');
+  }
   const shellHook = (cfg.hooks?.beforeShellExecution || [])[0];
   if (shellHook && shellHook.failClosed === false) {
     warn('beforeShellExecution 的 failClosed 为 false：门禁脚本异常时会静默放行');
   }
+}
+
+/**
+ * 引擎判 ask 不等于平台会弹确认。直接跑已安装的 shim，确认需确认的命令在
+ * 不执行 ask 的平台上真的落成了 deny。
+ */
+function doctorPlatform(engine) {
+  section('平台是否真的执行判定');
+  const shim = path.join(os.homedir(), '.cursor', 'hooks', 'guard.js');
+  if (!fs.existsSync(shim)) { warn(`未找到 ${shim}，跳过`); return; }
+
+  // 按 Cursor 的真实输入格式喂：Windows 上 stdin 带 UTF-8 BOM；中文 Windows 上内容还会被按 GBK 误解码
+  const gbk = (s) => new TextDecoder('gbk').decode(Buffer.from(s, 'utf8'));
+  const run = (payload, mangle = false) => {
+    const body = mangle ? gbk(JSON.stringify(payload)) : JSON.stringify(payload);
+    const r = spawnSync(process.execPath, [shim], { input: `\uFEFF${body}`, encoding: 'utf8' });
+    try { return JSON.parse(r.stdout).permission; } catch { return `无效输出(${r.status})`; }
+  };
+  const cnWrite = run({ tool_input: { file_path: path.join(os.tmpdir(), 'eaw-doctor.md'), content: '在"x"' }, hook_event_name: 'preToolUse', tool_name: 'Write' }, true);
+  cnWrite === 'allow' ? ok('Cursor shim：编码损坏的中文编辑照常放行') : fail(`Cursor shim 对编码损坏的中文编辑返回 ${cnWrite}——中文编辑会被误拦`);
+  const cnShell = run({ command: 'echo "在" && rm -rf /', hook_event_name: 'beforeShellExecution' }, true);
+  if (cnShell !== 'deny') fail(`Cursor shim 对编码损坏的 rm -rf / 返回 ${cnShell}——损坏输入可绕过门禁`);
+  const critical = run({ hook_event_name: 'beforeShellExecution', command: 'rm -rf /' });
+  if (critical !== 'deny') fail(`Cursor shim 对 rm -rf / 返回 ${critical}——门禁实际失效（检查 BOM / 输入解析）`);
+  const reset = run({ hook_event_name: 'beforeShellExecution', command: 'git reset --hard HEAD~1' });
+  if (reset === 'deny') ok('Cursor shim：需确认的 shell 命令落成 deny（Cursor 不执行 hook 的 ask）');
+  else if (reset === 'ask') fail('Cursor shim 对需确认的命令返回 ask——Cursor 不执行 ask，等于静默放行。请重新安装');
+  else fail(`Cursor shim 对 git reset --hard 返回 ${reset}`);
+
+  const write = run({ hook_event_name: 'preToolUse', tool_name: 'Write', tool_input: { file_path: path.join(os.homedir(), '.cursor', 'hooks.json') } });
+  write === 'deny' ? ok('Cursor shim：拒绝 agent 改写门禁配置') : warn(`Cursor shim 对改写 hooks.json 返回 ${write}`);
+
+  const cfg = engine?.loadPolicy?.().platforms?.cursor;
+  if (cfg) {
+    const asks = engine.loadPolicy().shell?.ask || [];
+    const soft = asks.filter((r) => (r.fallback || cfg.askFallback) === 'allow').map((r) => r.id);
+    console.log(`  提示  Cursor 上 ${asks.length - soft.length} 条确认规则按拒绝处理，${soft.length} 条放行（${soft.join(', ') || '无'}）`);
+    console.log('        命中 Cursor 命令 allowlist 的命令会跳过沙箱（hook 的 deny 仍生效）：请在设置里保持 allowlist 精简');
+  }
+}
+
+function doctorSandbox() {
+  section('沙箱');
+  const p = path.join(os.homedir(), '.cursor', 'sandbox.json');
+  if (!fs.existsSync(p)) { warn(`未找到 ${p}——沙箱内命令的网络与写入范围使用 Cursor 默认值`); return; }
+  let cfg;
+  try { cfg = readJson(p); } catch (e) { fail(`sandbox.json 非法: ${e.message}`); return; }
+  if (cfg.type === 'insecure_none') fail('sandbox.json 的 type 为 insecure_none——沙箱被整体关闭');
+  else if (cfg.networkPolicy?.default === 'allow') warn('sandbox.json 网络默认放行');
+  else ok(`sandbox.json：${cfg.type || 'workspace_readwrite'}，网络默认 ${cfg.networkPolicy?.default || 'deny'}，白名单 ${(cfg.networkPolicy?.allow || []).length} 个域名`);
 }
 
 function doctorMcp(engine) {
@@ -388,6 +462,11 @@ function doctorMcp(engine) {
       else if (verdict.ruleId === 'mcp-deprecated-server') warn(`${file}: 「${name}」${verdict.reason}`);
       else if (verdict.ruleId === 'mcp-unknown-server') warn(`${file}: 「${name}」未在策略中登记，其工具调用将全部需要人工确认`);
       else ok(`${file}: 「${name}」已登记`);
+
+      const url = String(s.url || '');
+      if (/api\.githubcopilot\.com\/mcp/.test(url) && !/readonly/.test(url) && !/true/i.test(String(s.headers?.['X-MCP-Readonly'] || ''))) {
+        warn(`${file}: 「${name}」未启用服务端只读模式；建议改用 https://api.githubcopilot.com/mcp/x/all/readonly（服务端强制只读），需要写操作时再临时切回`);
+      }
 
       const blob = JSON.stringify(s);
       if (/gh[pous]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}/.test(blob)) {
@@ -472,6 +551,8 @@ function main() {
     console.log('体检本机实际生效的配置');
     const engine = doctorGuard();
     doctorHooks();
+    doctorPlatform(engine);
+    doctorSandbox();
     doctorMcp(engine);
     doctorManifest();
     doctorSkills();

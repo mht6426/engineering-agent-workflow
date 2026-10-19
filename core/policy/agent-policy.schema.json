@@ -37,6 +37,42 @@
         "message": { "type": "string" }
       }
     },
+    "platforms": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["object", "string"],
+        "properties": {
+          "askUnenforced": { "type": "array", "items": { "type": "string" } },
+          "askFallback": { "enum": ["allow", "deny"] },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "fileWrite": {
+      "type": "object",
+      "required": ["deny"],
+      "properties": {
+        "deny": { "type": "array", "items": { "type": "string" } },
+        "message": { "type": "string" }
+      }
+    },
+    "sandbox": {
+      "type": "object",
+      "properties": {
+        "filesystem": {
+          "type": "object",
+          "properties": { "write": { "enum": ["workspace", "readonly"] } }
+        },
+        "network": {
+          "type": "object",
+          "properties": {
+            "default": { "enum": ["allow", "deny"] },
+            "allow": { "type": "array", "items": { "type": "string" } },
+            "deny": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
     "secrets": {
       "type": "array",
       "items": {
@@ -61,7 +97,8 @@
           "pattern": { "type": "string" },
           "and": { "type": "array", "items": { "type": "string" } },
           "unless": { "type": "array", "items": { "type": "string" } },
-          "message": { "type": "string" }
+          "message": { "type": "string" },
+          "fallback": { "enum": ["allow", "deny"] }
         }
       }
     },

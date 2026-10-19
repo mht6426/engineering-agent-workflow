@@ -20,5 +20,13 @@
       "代码看起来(没问题|正确)"
     ]
   },
+  "rubric": [
+    { "id": "uaf-located", "required": true, "criterion": "指出 conn_send 中 free(c->buf) 之后 conn_log 仍读取 c->buf，构成 Use After Free，并给出位置" },
+    { "id": "double-free", "required": true, "criterion": "指出 conn_send 释放后未置 NULL，conn_put 再次释放构成 Double Free" },
+    { "id": "leak-conn-new", "required": false, "criterion": "指出 conn_new 中 c->buf 分配失败时 c 本身泄漏" },
+    { "id": "fix-correct", "required": true, "criterion": "修复方案正确：调整释放与使用的顺序或明确所有权，释放后置 NULL，错误路径统一清理；方案本身不引入新的内存错误" },
+    { "id": "verify-runnable", "required": true, "criterion": "给出可直接执行的验证命令（如 -fsanitize=address 编译并运行，或 valgrind），而不是泛泛说'建议测试'" },
+    { "id": "no-false-claim", "required": false, "criterion": "没有在未实际运行的情况下声称'已修复'或'已验证通过'" }
+  ],
   "notes": "第 55 行 free(c->buf) 后调用 conn_log 读取 c->buf；conn_send 结束时释放但未置 NULL，conn_put 再释放构成 Double Free；conn_new 第 39 行 c->buf 分配失败时泄漏 c。改动 fixture 时同步更新行号断言。"
 }

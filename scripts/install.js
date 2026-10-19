@@ -40,11 +40,11 @@ function usage() {
   --force                  覆盖已存在的非受管理文件
 
 落位:
-  cursor  user     ~/.cursor/{core,hooks,hooks.json,rules,agents} + ~/.agents/skills
-  cursor  project  <repo>/.cursor/{core,hooks,hooks.json} + <repo>/.agents/skills + AGENTS.md
+  cursor  user     ~/.cursor/{core,hooks,hooks.json,sandbox.json,rules,agents} + ~/.agents/skills
+  cursor  project  <repo>/.cursor/{core,hooks,hooks.json,sandbox.json} + <repo>/.agents/skills + AGENTS.md
   claude  user     ~/.claude/{core,hooks,settings.json,skills}
   claude  project  <repo>/.claude/{core,hooks,settings.json,skills} + AGENTS.md + CLAUDE.md
-  codex   project  <repo>/.agents/skills + AGENTS.md（sandbox 配置需手工合并，见提示）
+  codex   project  <repo>/.codex/{hooks,hooks.json} + <repo>/.agents/{skills,core} + AGENTS.md
   generic project  <repo>/.agents/{skills,core} + AGENTS.md
 `);
 }
@@ -177,7 +177,7 @@ function mergeClaudeMd(inst, dest) {
   const current = fs.readFileSync(dest, 'utf8');
   if (/^\s*@AGENTS\.md/m.test(current)) { console.log('  跳过（已导入 AGENTS.md）', dest); return; }
   inst.write(dest, `@AGENTS.md\n\n${current.trimStart()}`);
-  inst.note(`已在 ${dest} 顶部插入 @AGENTS.md 导入（Claude Code 不原生读取 AGENTS.md）`);
+  inst.note(`已在 ${dest} 顶部插入 @AGENTS.md 导入（Claude Code 只在没有 CLAUDE.md 时才直接读 AGENTS.md）`);
 }
 
 /** settings.json 深合并：数组去重拼接，标量以本仓库为准，其它键保留 */
@@ -192,6 +192,32 @@ function mergeJson(target, incoming) {
     return out;
   }
   return incoming;
+}
+
+/** 把 policy.sandbox 渲染成 Cursor sandbox.json 的字段 */
+function renderCursorSandbox() {
+  const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'policy', 'agent-policy.json'), 'utf8'));
+  const s = policy.sandbox || {};
+  const net = s.network || {};
+  return {
+    type: s.filesystem?.write === 'readonly' ? 'workspace_readonly' : 'workspace_readwrite',
+    networkPolicy: { default: net.default || 'deny', allow: net.allow || [], deny: net.deny || [] },
+  };
+}
+
+/** JSON 配置合并写入：已有文件保留用户的键，非法 JSON 时不覆盖 */
+function writeMergedJson(inst, dest, incoming) {
+  let merged = incoming;
+  if (fs.existsSync(dest)) {
+    try {
+      merged = mergeJson(JSON.parse(fs.readFileSync(dest, 'utf8')), incoming);
+      inst.note(`已合并进已有的 ${dest}（保留你原有的键）`);
+    } catch {
+      inst.note(`${dest} 不是合法 JSON，已跳过合并，请手工处理`);
+      return;
+    }
+  }
+  inst.write(dest, `${JSON.stringify(merged, null, 2)}\n`);
 }
 
 // ---------- manifest / prune ----------
@@ -280,6 +306,8 @@ function installCursor(inst, args) {
     `${prefix}/core`
   );
   inst.write(path.join(cursorDir, 'hooks.json'), rendered);
+  writeMergedJson(inst, path.join(cursorDir, 'sandbox.json'), renderCursorSandbox());
+  inst.note('sandbox.json 只约束沙箱内执行的命令；命中 Cursor 命令 allowlist 的命令会跳过沙箱，请保持 allowlist 精简');
 
   if (!isProject) {
     inst.copyTree(path.join(ROOT, 'adapters', 'cursor', 'rules'), path.join(cursorDir, 'rules'));
@@ -313,18 +341,7 @@ function installClaude(inst, args) {
   const incoming = JSON.parse(raw);
   delete incoming._comment;
 
-  const settingsPath = path.join(claudeDir, 'settings.json');
-  let merged = incoming;
-  if (fs.existsSync(settingsPath)) {
-    try {
-      merged = mergeJson(JSON.parse(fs.readFileSync(settingsPath, 'utf8')), incoming);
-      inst.note(`已合并进已有的 ${settingsPath}（保留你原有的键）`);
-    } catch {
-      inst.note(`${settingsPath} 不是合法 JSON，已跳过合并，请手工处理`);
-      merged = null;
-    }
-  }
-  if (merged) inst.write(settingsPath, `${JSON.stringify(merged, null, 2)}\n`);
+  writeMergedJson(inst, path.join(claudeDir, 'settings.json'), incoming);
 
   if (isProject) {
     mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
@@ -343,12 +360,15 @@ function installCodex(inst, args) {
   const base = path.resolve(args.project);
 
   installCore(inst, path.join(base, '.agents', 'core'));
+  inst.copyFile(path.join(ROOT, 'adapters', 'claude-code', 'hooks', 'guard.js'), path.join(base, '.codex', 'hooks', 'guard.js'));
+  const incoming = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'codex', 'hooks.json'), 'utf8'));
+  writeMergedJson(inst, path.join(base, '.codex', 'hooks.json'), incoming);
   mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
   const n = installSkills(inst, skillsDest('codex', base));
 
   inst.note(`已安装 ${n} 个 Skill 到 .agents/skills（Codex 官方位置）`);
-  inst.note('Codex 无 Hook 机制：能力边界请用 sandbox + approval，参考 adapters/codex/config.toml.example 手工合并到 ~/.codex/config.toml');
-  inst.note('策略引擎在 Codex 侧可用于 CI：echo \'{"type":"shell","command":"..."}\' | node .agents/core/guard/evaluate.js');
+  inst.note('已写入 .codex/hooks.json：首次启动 Codex 后运行 /hooks 信任该 hook，否则不会执行');
+  inst.note('sandbox + approval 仍是第一道边界：参考 adapters/codex/config.toml.example 手工合并到 ~/.codex/config.toml');
   return base;
 }
 
