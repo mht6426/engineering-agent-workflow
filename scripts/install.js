@@ -122,7 +122,9 @@ class Installer {
 function installCore(inst, coreDest) {
   inst.copyFile(path.join(ROOT, 'core', 'policy', 'agent-policy.json'), path.join(coreDest, 'policy', 'agent-policy.json'));
   inst.copyFile(path.join(ROOT, 'core', 'guard', 'evaluate.js'), path.join(coreDest, 'guard', 'evaluate.js'));
-  inst.copyFile(path.join(ROOT, 'core', 'hooks', 'format-edited.js'), path.join(coreDest, 'hooks', 'format-edited.js'));
+  for (const hook of ['format-edited.js', 'verify-gate.js']) {
+    inst.copyFile(path.join(ROOT, 'core', 'hooks', hook), path.join(coreDest, 'hooks', hook));
+  }
 }
 
 /** 源目录约定为扁平的 skills/<name>/SKILL.md（Agent Skills 标准布局），各平台原样复制 */
@@ -155,7 +157,7 @@ function renderPlaceholders(text, hooksDir, coreDir) {
  * 用户级契约（userLevel）只放跨项目契约，不放任何仓库的 build/test。
  */
 function mergeContract(inst, dest, force, userLevel) {
-  const fresh = userLevel ? render.userContract() : render.projectAgentsMd();
+  const fresh = userLevel ? render.userContract() : render.projectAgentsMd(path.dirname(dest));
   const block = render.managedBlock();
 
   if (!fs.existsSync(dest)) {
@@ -345,7 +347,12 @@ function setupClaude({ inst, base, isProject, policy }) {
   incoming.permissions = render.claudePermissions(policy);
 
   const owned = render.ownedClaudePermissions(policy);
+  const ownedScripts = [`${prefix}/hooks/guard.js`, `${prefix}/core/hooks/`];
+  const ownsHook = (entry) => (entry?.hooks || []).some((h) => ownedScripts.some((s) => String(h.command || '').includes(s)));
   writeMergedJson(inst, path.join(claudeDir, 'settings.json'), incoming, (current) => {
+    for (const [event, entries] of Object.entries(current.hooks || {})) {
+      if (Array.isArray(entries)) current.hooks[event] = entries.filter((e) => !ownsHook(e));
+    }
     const perms = current.permissions;
     if (!perms || typeof perms !== 'object') return current;
     for (const key of ['ask', 'deny']) {

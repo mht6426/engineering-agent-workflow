@@ -41,7 +41,7 @@ Skills 放 `.agents/skills` 而不是 `.cursor/skills`：Cursor 与 Codex 都读
 | `beforeReadFile` | `guard.js` | false | 凭据类文件不进上下文 |
 | `beforeSubmitPrompt` | `guard.js` | false | 对话中的密钥拦截 |
 | `afterFileEdit` | `core/hooks/format-edited.js` | — | 仓库有 `.clang-format` / ruff / black 配置时才格式化 |
-| `stop` | prompt 型 | — | 提醒确认 build/test 与错误路径，不要求仪式化声明 |
+| `afterFileEdit` / `afterShellExecution` / `stop` | `core/hooks/verify-gate.js` | — | 验证门：改了代码未跑构建 / 测试时退回一次（`followup_message`），第二次放行；确定性判断，不额外调用模型 |
 
 shell 与 MCP 用 `failClosed: true`：门禁脚本挂掉时**阻断**而不是放行。
 如果本机没有 Node，会导致命令被拦——这是有意的取舍，可自行改为 `false`，

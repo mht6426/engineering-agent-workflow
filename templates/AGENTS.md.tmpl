@@ -1,27 +1,25 @@
 # Project Agent Guide
 
 <!-- 本文件描述**这个仓库的事实**：怎么构建、怎么测试、目录地图、已知坑。
+     Build / Test 段的命令由安装器按构建文件探测，请核对；验证门 hook 据此判断改动后是否验证过。
      通用工程行为契约在下面的受管理块里，由 engineering-agent-workflow 维护，请勿手改。 -->
 
 ## Build
 
 ```bash
-# TODO: 换成真实命令
-make -j$(nproc)
+{{BUILD}}
 ```
 
 ## Test
 
 ```bash
-# TODO: 换成真实命令
-make test
-# 或: ctest --output-on-failure / pytest -x
+{{TEST}}
 ```
 
 ## Lint / Format
 
 ```bash
-# TODO: clang-format -i / ruff check / clang-tidy
+{{LINT}}
 ```
 
 ## 目录地图

@@ -8,7 +8,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test core/guard/evaluate.test.js core/hooks/format-edited.test.js scripts/install.test.js evals/runner.test.js",
+    "test": "node --test core/guard/evaluate.test.js core/hooks/format-edited.test.js core/hooks/verify-gate.test.js scripts/install.test.js evals/runner.test.js",
     "validate": "node scripts/validate.js",
     "doctor": "node scripts/validate.js --doctor",
     "evals": "node evals/runner.js --list",

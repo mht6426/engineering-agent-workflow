@@ -13,6 +13,21 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/.agents/core/hooks/verify-gate.js\" --platform codex", "timeout": 5 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/.agents/core/hooks/verify-gate.js\" --platform codex", "timeout": 5 }
+        ]
+      }
     ]
   }
 }

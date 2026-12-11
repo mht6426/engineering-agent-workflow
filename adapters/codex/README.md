@@ -52,6 +52,9 @@ Codex v0.117（2026-03）起支持 `PreToolUse`，默认开启，协议与 Claud
 | `apply_patch` | 从补丁头 `*** Update File:` 取路径，`evaluateFileWrite` 拒绝改写门禁配置 / 凭据 |
 | `mcp__*` | `evaluateMcp`；deny 直接拦，ask 不输出，交给 Codex 原生审批 |
 
+同一份 `hooks.json` 还注册了验证门（`PostToolUse` 记录编辑与命令，`Stop` 时改了代码却没跑构建 / 测试就以
+`decision: block` 退回一次，第二次放行），脚本是 `.agents/core/hooks/verify-gate.js`。
+
 两点必须知道：
 
 - **信任**：Codex 按哈希信任每个 hook。首次启动（或 hook 内容变化后）运行 `/hooks` 审核并信任，否则不执行

@@ -519,6 +519,55 @@ test('--migrate 在项目级安装时不误删用户目录内容', () => {
 
 const repoBlock = () => require('./lib/render').managedBlock();
 
+test('新建 AGENTS.md：按构建文件填入命令，探测不到时保留 TODO', () => {
+  const cases = [
+    [{ 'CMakeLists.txt': 'project(x)\n' }, /ctest --test-dir build --output-on-failure/],
+    [{ Makefile: 'all:\n\ncheck:\n\t./t\n' }, /make check/],
+    [{ 'pyproject.toml': '[tool.ruff]\n' }, /python -m pytest -x[\s\S]*ruff check \./],
+    [{}, /# TODO: 换成真实的测试命令/],
+  ];
+  for (const [files, expected] of cases) {
+    const s = sandbox();
+    try {
+      for (const [name, content] of Object.entries(files)) s.write(name, content);
+      assert.equal(install(s.dir, '--platform', 'generic').status, 0);
+      const text = s.read('AGENTS.md');
+      assert.match(text, expected);
+      assert.doesNotMatch(text, /\{\{\w+\}\}/, '占位符残留');
+    } finally { s.cleanup(); }
+  }
+});
+
+test('已有 AGENTS.md 不被探测结果改写', () => {
+  const s = sandbox();
+  try {
+    s.write('CMakeLists.txt', 'project(x)\n');
+    s.write('AGENTS.md', '# 我的仓库\n\n## Test\n\n```bash\n./my-test\n```\n');
+    assert.equal(install(s.dir, '--platform', 'generic').status, 0);
+    assert.doesNotMatch(s.read('AGENTS.md'), /ctest/);
+  } finally { s.cleanup(); }
+});
+
+test('claude: 升级时替换本工具的旧 hook 条目，不重复执行，保留用户自己的 hook', () => {
+  const s = sandbox();
+  try {
+    s.write('.claude/settings.json', JSON.stringify({
+      hooks: {
+        PostToolUse: [
+          { matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: 'node .claude/core/hooks/format-edited.js' }] },
+          { matcher: 'Bash', hooks: [{ type: 'command', command: 'node .claude/my-own.js' }] },
+        ],
+      },
+    }));
+    assert.equal(install(s.dir, '--platform', 'claude').status, 0);
+    const post = JSON.parse(s.read('.claude/settings.json')).hooks.PostToolUse;
+    const commands = post.flatMap((e) => e.hooks.map((h) => h.command));
+    assert.equal(commands.filter((c) => c.includes('format-edited.js')).length, 1, '格式化 hook 重复');
+    assert.ok(commands.includes('node .claude/my-own.js'), '用户自己的 hook 被删了');
+    assert.ok(commands.some((c) => c.includes('verify-gate.js')));
+  } finally { s.cleanup(); }
+});
+
 test('契约单一来源：项目级 AGENTS.md 的受管理块与仓库 AGENTS.md 一致', () => {
   const s = sandbox();
   try {
