@@ -429,6 +429,17 @@ test('claude: settings.json 合并保留原有键，CLAUDE.md 插入导入行', 
   } finally { s.cleanup(); }
 });
 
+test('claude: 带 BOM 的 settings.json 仍能合并', () => {
+  const s = sandbox();
+  try {
+    s.write('.claude/settings.json', `\uFEFF${JSON.stringify({ model: 'opus' })}`);
+    assert.equal(install(s.dir, '--platform', 'claude').status, 0);
+    const settings = JSON.parse(s.read('.claude/settings.json'));
+    assert.equal(settings.model, 'opus');
+    assert.ok(settings.hooks.Stop, '验证门应写入');
+  } finally { s.cleanup(); }
+});
+
 test('claude: permissions 由策略渲染，不误伤只读命令，不加宽泛的 ask', () => {
   const s = sandbox();
   try {

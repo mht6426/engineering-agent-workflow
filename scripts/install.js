@@ -211,7 +211,7 @@ function writeMergedJson(inst, dest, incoming, prepare = (x) => x) {
   let merged = incoming;
   if (fs.existsSync(dest)) {
     try {
-      merged = mergeJson(prepare(JSON.parse(fs.readFileSync(dest, 'utf8'))), incoming);
+      merged = mergeJson(prepare(JSON.parse(fs.readFileSync(dest, 'utf8').replace(/^\uFEFF/, ''))), incoming);
       inst.note(`已合并进已有的 ${dest}（保留你原有的键）`);
     } catch {
       inst.note(`${dest} 不是合法 JSON，已跳过合并，请手工处理`);
