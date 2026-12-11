@@ -2,8 +2,8 @@
 
 面向 Linux C / C++ / Python 的**平台中立**工程 Agent 配置。
 
-核心不绑定任何 AI coding 产品：行为契约是 `AGENTS.md`，能力是 `skills/**/SKILL.md`，
-安全边界是 `core/policy` 里的**数据**。Cursor / Claude Code / Codex 只是可丢弃的适配层。
+核心不绑定任何 AI coding 产品：行为契约是 `AGENTS.md`，能力是 `skills/<name>/SKILL.md`（Agent Skills 标准布局），
+安全边界是 `core/policy` 里的**数据**。Cursor / Claude Code / Codex / DSH 只是可丢弃的适配层。
 
 ```
 任务 → 按需加载 Skill → 用脚本取证 → Skill 内验证 → 输出（按问题缩放）
@@ -14,19 +14,21 @@
 ```
 AGENTS.md              跨平台行为契约（唯一正文，常驻上下文）
 plugin.json            Agent Plugins 开放标准清单
-skills/                Agent Skills：SKILL.md + reference/（长清单）+ scripts/（可执行）
+skills/<name>/         Agent Skills（扁平）：SKILL.md + reference/（长清单）+ scripts/（可执行）
 core/
   policy/              安全策略（JSON 数据 + schema）
   guard/               平台无关判定引擎 + 单元测试
   hooks/               跨平台共享 hook（格式化）
   mcp/                 推荐 MCP 清单与显式禁用项
 adapters/
+  platforms.json       各平台落位事实（Skills 目录、契约位置、作用域），安装器与 --doctor 共读
   cursor/              .cursor-plugin 清单、短规则、Subagent、Hooks shim
-  claude-code/         settings.json 权限、PreToolUse shim、CLAUDE.md 导入模板
+  claude-code/         settings.json hooks（permissions 由策略渲染）、PreToolUse shim、CLAUDE.md 导入模板
   codex/               sandbox + approval 配置样例
+  dsh/                 AGENTS.md 加载链说明（无 hook：边界交给 DSH 自己）
 evals/                 行为回归用例 + 可插拔 CLI runner
-templates/             目标工程的 AGENTS.md 模板（含受管理块）
-scripts/               install.js（跨平台安装）/ validate.js（结构校验 + 本机体检）
+templates/             目标工程的 AGENTS.md 骨架（受管理块为空，安装时填入契约）
+scripts/               install.js（跨平台安装）/ validate.js（结构校验 + 本机体检）/ lib/render.js（两者共用的渲染）
 extras/                与工程无关的个人配置，不参与安装
 ```
 
@@ -48,8 +50,13 @@ node scripts/install.js --platform cursor --project /path/to/repo
 node scripts/install.js --platform claude --target user --prune
 node scripts/install.js --platform claude --project /path/to/repo
 
-# Codex（AGENTS.md + .agents/skills；sandbox 配置需手工合并）
+# Codex：用户级 = ~/.codex/AGENTS.md + ~/.agents/skills；PreToolUse 门禁只能项目级装；sandbox 配置需手工合并
+node scripts/install.js --platform codex --target user --prune
 node scripts/install.js --platform codex --project /path/to/repo
+
+# DSH（DeepSeek Harness）：契约进指令链，Skills 与 Cursor / Codex 共用 .agents/skills
+node scripts/install.js --platform dsh --target user --prune
+node scripts/install.js --platform dsh --project /path/to/repo
 
 # 任何读 AGENTS.md 的工具
 node scripts/install.js --platform generic --project /path/to/repo
@@ -68,13 +75,14 @@ node scripts/validate.js --doctor     # 体检本机实际生效的配置
 
 | 原则 | 具体做法 |
 |------|---------|
-| **单一事实来源** | 规则只在 `core/policy/agent-policy.json`；判定只在 `core/guard/evaluate.js`；各平台 shim 只转格式 |
+| **契约只有一份** | 正文是本仓库 `AGENTS.md` 的受管理块；安装器原样分发到目标仓库 `AGENTS.md`、Cursor 用户规则、`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.dsh/AGENTS.md`；`validate.js` 拒绝第二份正文 |
+| **单一事实来源** | 规则只在 `core/policy/agent-policy.json`；判定只在 `core/guard/evaluate.js`；平台原生权限（Claude `permissions`、Cursor `sandbox.json`）由安装器从策略渲染；平台落位只在 `adapters/platforms.json` |
 | **能力边界，默认拒绝未知** | MCP 只放行登记过的只读工具；未知 server 一律人工确认；凭据文件不进上下文 |
 | **Progressive disclosure** | `SKILL.md` 只留决策路径，长清单进 `reference/`，能自动化的进 `scripts/` |
 | **可度量** | 质量信号是 `evals/` 的行为回归与 `core/guard` 单测，不是"文件是否存在" |
 | **输出按问题缩放** | 简单问题直接答；八段模板只用于改代码 / 调试 / 正式审查 |
 | **门禁不静默失效** | 引擎缺失时拦截并在 sessionStart 明确告警；平台不执行 `ask` 时按策略改判，`--doctor` 直接跑已安装的 shim 验证 |
-| **沙箱为主、正则为辅** | `core/policy` 的 `sandbox` 段渲染成平台沙箱配置（网络默认拒绝）；正则门禁只负责明显危险命令的快速拒绝 |
+| **沙箱为主、正则为辅** | `core/policy` 的 `sandbox` 段渲染成平台沙箱配置（网络默认拒绝）；正则门禁按命令段判定（拆 `;` `&&` `|`、递归 `$()` 与 `bash -c`），只负责明显危险命令的快速拒绝——`python -c`、自写脚本里的操作它看不见，要靠沙箱 |
 
 ## 验证
 
@@ -89,17 +97,19 @@ node evals/runner.js --cli "claude -p" --judge "claude -p" --repeat 3 --record -
 
 | 测试 | 覆盖 |
 |------|------|
-| `core/guard/evaluate.test.js` | 15 组：引号/通配绕过、`+refspec` 强推、系统目录、MCP 白名单、平台 ask 降级、自身配置写保护、密钥误伤 |
-| `scripts/install.test.js` | 14 组：内容保留、幂等、跨平台并存不互删、占位符残留、sandbox 合并、三个平台 shim 端到端、dry-run、参数校验 |
+| `core/guard/evaluate.test.js` | 25 组：引号/通配绕过、命令串联与嵌套执行、引号内数据不误报、`+refspec` 强推、系统目录、shell 读凭据 / 写门禁配置、MCP 白名单、平台 ask 降级、密钥误伤 |
+| `core/hooks/format-edited.test.js` | 3 组：无格式化配置不动文件、就近配置选格式化器、不越过仓库根 |
+| `scripts/install.test.js` | 31 组：内容保留、幂等、`--prune` 不误删、V4 残留清理、跨平台并存、扁平落位、**契约块与仓库一致（项目 / Cursor / Claude / Codex 用户级）**、Claude 旧 permissions 自动清理、`guard` 字段与落盘一致、三个平台 shim 端到端、dry-run、参数校验 |
 | `evals/runner.test.js` | 2 组：fixture 隔离（agent 看不到参考答案）、rubric 必须项与重复运行通过率 |
 
 ## 平台差异
 
 | 平台 | 契约 | Skills 位置 | 边界机制 |
 |------|------|-------------|---------|
-| Cursor | 项目根 `AGENTS.md`（原生支持，含子目录） | `.agents/skills`、`~/.agents/skills` | `sandbox.json` + Hooks（shell 的 `ask` 不生效，按策略改判）|
-| Claude Code | 无 `CLAUDE.md` 时直接读 `AGENTS.md`（v2.1.277+）；有则首行 `@AGENTS.md` 导入 | `.claude/skills`、`~/.claude/skills`（不读 `.agents/skills`）| `settings.json` permissions + PreToolUse hook |
-| Codex | 项目根 `AGENTS.md`（原生支持）| `.agents/skills`（官方位置）| sandbox + approval + PreToolUse hook（v0.117+，需 `/hooks` 信任）|
+| Cursor | 项目根 `AGENTS.md`（原生支持，含子目录）；用户级为 alwaysApply 规则 | `.agents/skills`、`~/.agents/skills` | `sandbox.json` + Hooks（shell 的 `ask` 不生效，按策略改判）|
+| Claude Code | 无 `CLAUDE.md` 时直接读 `AGENTS.md`（v2.1.277+）；有则首行 `@AGENTS.md` 导入；用户级写入 `~/.claude/CLAUDE.md` 受管理块 | `.claude/skills`、`~/.claude/skills`（不读 `.agents/skills`）| `settings.json` permissions + PreToolUse hook |
+| Codex | 项目根 `AGENTS.md`；用户级 `~/.codex/AGENTS.md` | `.agents/skills`、`~/.agents/skills` | sandbox + approval；PreToolUse hook 仅项目级（v0.117+，需 `/hooks` 信任）|
+| DSH | 原生读 `AGENTS.md`：用户级 `$DSH_HOME/AGENTS.md` → `<agentsHome>/AGENTS.md`，项目级从 `.git` 根到 cwd | `.agents/skills`、`~/.agents/skills`（**只认一层** `<name>/SKILL.md`，源目录已是扁平布局）| sandbox 模式 + approval 预设；发行版未带 hooks 桥接包，正则门禁在此不生效 |
 
 细节见 `adapters/*/README.md`。
 
@@ -112,4 +122,5 @@ node evals/runner.js --cli "claude -p" --judge "claude -p" --repeat 3 --record -
 ## 文档
 
 - [docs/architecture/current-state.md](docs/architecture/current-state.md)
+- [docs/migration/v4-to-v5.md](docs/migration/v4-to-v5.md)
 - [docs/migration/v3-to-v4.md](docs/migration/v3-to-v4.md)

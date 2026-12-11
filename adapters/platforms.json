@@ -1,0 +1,41 @@
+{
+  "_comment": "平台落位事实的唯一来源：install.js 按它落位契约与 Skills，validate.js --doctor 按它找本机 Skills 与契约。guard 表示是否安装 PreToolUse 类门禁 shim（install.test.js 校验与实际落盘一致），guardScope 限定只在该作用域安装。平台特有的 hook / 配置文件由 install.js 里同名的 setup 函数处理。Cursor 没有用户级 AGENTS.md，用户级契约由 setupCursor 写成 alwaysApply 规则。",
+  "cursor": {
+    "label": "Cursor",
+    "scopes": ["user", "project"],
+    "skillsDir": ".agents/skills",
+    "contract": { "project": "AGENTS.md", "userRule": ".cursor/rules/engineering.mdc" },
+    "guard": true,
+    "nextStep": "重启 Cursor 以加载 Hooks 与 Rules"
+  },
+  "claude": {
+    "label": "Claude Code",
+    "scopes": ["user", "project"],
+    "skillsDir": ".claude/skills",
+    "contract": { "project": "AGENTS.md", "user": ".claude/CLAUDE.md" },
+    "guard": true
+  },
+  "codex": {
+    "label": "Codex",
+    "scopes": ["user", "project"],
+    "skillsDir": ".agents/skills",
+    "contract": { "project": "AGENTS.md", "user": ".codex/AGENTS.md" },
+    "guard": true,
+    "guardScope": "project"
+  },
+  "dsh": {
+    "label": "DSH (DeepSeek Harness)",
+    "scopes": ["user", "project"],
+    "skillsDir": ".agents/skills",
+    "contract": { "project": "AGENTS.md", "user": ".dsh/AGENTS.md" },
+    "guard": false,
+    "nextStep": "DSH 不需要重启：下一次请求即加载新的 AGENTS.md 与技能目录"
+  },
+  "generic": {
+    "label": "任何读 AGENTS.md 的工具",
+    "scopes": ["project"],
+    "skillsDir": ".agents/skills",
+    "contract": { "project": "AGENTS.md" },
+    "guard": false
+  }
+}

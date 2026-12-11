@@ -8,6 +8,6 @@
 
 - 跨 3 个以上文件的探索交给 `Explore` subagent；单点查找直接用 Grep，不要滥用 subagent
 - 大改动先用 Plan mode 出方案，确认后再实施
-- 用户级记忆在 `~/.claude/CLAUDE.md`，不要把它的内容复制到项目里
-- Skills 位于 `.claude/skills/` 或 `.agents/skills/`（两者都会被加载）
-- 权限硬边界在 `.claude/settings.json`；策略细则由 `core/policy/agent-policy.json` 驱动的 PreToolUse hook 执行
+- 用户级记忆在 `~/.claude/CLAUDE.md`（用户级安装会在其中写入同一份契约块），不要把它的内容复制到项目里
+- Skills 位于 `.claude/skills/`（Claude Code 不读 `.agents/skills/`）
+- 权限硬边界在 `.claude/settings.json`；策略细则由 `.claude/core/policy/agent-policy.json` 驱动的 PreToolUse hook 执行

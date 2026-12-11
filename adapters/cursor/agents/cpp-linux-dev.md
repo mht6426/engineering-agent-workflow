@@ -15,11 +15,11 @@ description: C/C++ Linux 系统开发专家。处理内存管理、线程安全�
 
 | 任务 | Skill |
 |------|-------|
-| C/C++ 审查（内存 / 并发 / RAII / 热路径） | `review/cpp-code-review` |
-| Crash / core dump / 死锁取证 | `debug/debug-expert` |
-| Bug 调查与根因 | `debug/bug-investigator` |
-| 性能采样与优化 | `performance/linux-performance` |
-| 架构与方案权衡 | `architecture/software-architect` |
+| C/C++ 审查（内存 / 并发 / RAII / 热路径） | `cpp-code-review` |
+| Crash / core dump / 死锁取证 | `debug-expert` |
+| Bug 调查与根因 | `bug-investigator` |
+| 性能采样与优化 | `linux-performance` |
+| 架构与方案权衡 | `software-architect` |
 
 ## 作为 Subagent 被调用时
 

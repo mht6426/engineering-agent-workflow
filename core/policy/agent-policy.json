@@ -20,20 +20,27 @@
       },
       {
         "id": "rm-rf-critical",
-        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
-        "and": ["(?:\\s|=)['\"]?(?:/|~|\\$\\{?HOME\\}?|%USERPROFILE%|\\*|\\.{1,2})['\"/]*\\*?['\"]?\\s*$"],
-        "message": "禁止对根目录 / 家目录 / 当前或上级目录整体执行递归强制删除（含引号与通配形式）"
+        "pattern": "^\\s*[({]?\\s*(?:\\w+=\\S*\\s+)*(?:(?:sudo|doas|exec|command|nohup|nice|time|builtin|xargs|timeout)\\s+(?:-\\S+\\s+(?:[\\w.:-]+\\s+)?|\\d+\\S*\\s+)*)*(?:\\S*/)?rm\\s",
+        "and": [
+          "(?:^|\\s)(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\\s|$)",
+          "(?:\\s|=)['\"]?(?:/|~|\\$\\{?HOME\\}?|%USERPROFILE%|\\*|\\.{1,2})['\"/]*\\*?['\"]?(?=\\s|$)"
+        ],
+        "message": "禁止对根目录 / 家目录 / 当前或上级目录整体执行递归删除（含引号与通配形式）",
+        "native": { "claude": ["Bash(rm -rf /)", "Bash(rm -rf ~)"] }
       },
       {
         "id": "rm-rf-system-dir",
-        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
-        "and": ["(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys)['\"/]*\\s*$"],
+        "pattern": "^\\s*[({]?\\s*(?:\\w+=\\S*\\s+)*(?:(?:sudo|doas|exec|command|nohup|nice|time|builtin|xargs|timeout)\\s+(?:-\\S+\\s+(?:[\\w.:-]+\\s+)?|\\d+\\S*\\s+)*)*(?:\\S*/)?rm\\s",
+        "and": [
+          "(?:^|\\s)(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\\s|$)",
+          "(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys)['\"/]*(?=\\s|$)"
+        ],
         "message": "禁止递归删除系统目录"
       },
       {
         "id": "recursive-perm-change-root",
         "pattern": "\\b(chmod|chown|chgrp)\\b",
-        "and": ["(?:^|\\s)-[a-zA-Z]*R", "(?:\\s|=)['\"]?/['\"]?\\s*$"],
+        "and": ["(?:^|\\s)-[a-zA-Z]*R", "(?:\\s|=)['\"]?/['\"]?(?=\\s|$)"],
         "message": "禁止对根目录递归修改权限或属主"
       },
       {
@@ -44,7 +51,8 @@
       {
         "id": "mkfs",
         "pattern": "\\bmkfs(\\.[a-z0-9]+)?\\b",
-        "message": "禁止格式化文件系统"
+        "message": "禁止格式化文件系统",
+        "native": { "claude": ["Bash(mkfs:*)"] }
       },
       {
         "id": "dd-to-device",
@@ -61,11 +69,13 @@
       {
         "id": "curl-pipe-shell",
         "pattern": "\\b(curl|wget)\\b[^\\n|]*\\|\\s*(sudo\\s+)?(ba|z|da|)sh\\b",
+        "scope": "command",
         "message": "禁止下载内容直接管道执行"
       },
       {
         "id": "fork-bomb",
         "pattern": ":\\(\\)\\s*\\{\\s*:\\|:&\\s*\\}\\s*;\\s*:",
+        "scope": "command",
         "message": "禁止 fork bomb"
       },
       {
@@ -84,8 +94,11 @@
       },
       {
         "id": "rm-rf-system-subdir",
-        "pattern": "\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*[rR][a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]*\\s+)*-[a-zA-Z]*f[a-zA-Z]*[rR]",
-        "and": ["(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home)/"],
+        "pattern": "^\\s*[({]?\\s*(?:\\w+=\\S*\\s+)*(?:(?:sudo|doas|exec|command|nohup|nice|time|builtin|xargs|timeout)\\s+(?:-\\S+\\s+(?:[\\w.:-]+\\s+)?|\\d+\\S*\\s+)*)*(?:\\S*/)?rm\\s",
+        "and": [
+          "(?:^|\\s)(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\\s|$)",
+          "(?:\\s|=)['\"]?/(usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home)/"
+        ],
         "message": "删除系统目录下的内容，请确认路径"
       },
       {
@@ -210,6 +223,13 @@
     }
   },
   "fileRead": {
+    "_comment": "allow 先于 deny：提交进仓库的示例 / 模板文件本就对任何人可见（git show 也能读到），拦截只会妨碍配置类任务。",
+    "allow": [
+      "**/.env.example",
+      "**/.env.sample",
+      "**/.env.template",
+      "**/.env.dist"
+    ],
     "deny": [
       "**/.env",
       "**/.env.*",

@@ -1,31 +1,5 @@
 {
-  "_comment": "Claude Code 权限与 Hooks。{{HOOKS_DIR}} 由 scripts/install.js 替换。permissions 是硬边界（模型无法绕过），hook 用于表达 policy 里更精细的规则。",
-  "permissions": {
-    "deny": [
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(./**/*.pem)",
-      "Read(./**/id_rsa*)",
-      "Read(~/.ssh/**)",
-      "Read(~/.aws/**)",
-      "Bash(rm -rf /*)",
-      "Bash(sudo rm:*)",
-      "Bash(mkfs*)",
-      "Bash(git config --global:*)",
-      "Bash(git config --system:*)"
-    ],
-    "ask": [
-      "Bash(git push:*)",
-      "Bash(git reset --hard:*)",
-      "Bash(git clean -f:*)",
-      "Bash(sudo:*)",
-      "Bash(curl:*)",
-      "Bash(wget:*)",
-      "Bash(docker run:*)",
-      "Bash(npm install -g:*)",
-      "Bash(pip install:*)"
-    ]
-  },
+  "_comment": "Claude Code Hooks。{{HOOKS_DIR}} / {{CORE_DIR}} 由 scripts/install.js 替换。permissions.deny 不写在这里：安装器从 core/policy/agent-policy.json 渲染（fileRead → Read、fileWrite → Edit、shell 规则的 native.claude），保证单一事实来源。",
   "hooks": {
     "PreToolUse": [
       {

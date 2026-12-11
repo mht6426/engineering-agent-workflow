@@ -33,6 +33,7 @@
       "type": "object",
       "required": ["deny"],
       "properties": {
+        "allow": { "type": "array", "items": { "type": "string" }, "description": "先于 deny 判定的例外" },
         "deny": { "type": "array", "items": { "type": "string" } },
         "message": { "type": "string" }
       }
@@ -98,7 +99,18 @@
           "and": { "type": "array", "items": { "type": "string" } },
           "unless": { "type": "array", "items": { "type": "string" } },
           "message": { "type": "string" },
-          "fallback": { "enum": ["allow", "deny"] }
+          "fallback": { "enum": ["allow", "deny"] },
+          "scope": {
+            "enum": ["segment", "command"],
+            "description": "segment（缺省）：按 ; && || | & 换行切段逐段匹配；command：在整条命令上匹配，用于跨管道的规则"
+          },
+          "native": {
+            "type": "object",
+            "description": "规则在平台原生权限系统里的等价写法，由 scripts/install.js 渲染；只写不会误伤只读命令的精确形式",
+            "properties": {
+              "claude": { "type": "array", "items": { "type": "string", "pattern": "^Bash\\(.+\\)$" } }
+            }
+          }
         }
       }
     },
