@@ -19,7 +19,21 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "node {{CORE_DIR}}/hooks/format-edited.js", "timeout": 15 }
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/format-edited.js", "timeout": 15 },
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/verify-gate.js --platform claude", "timeout": 5 }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/verify-gate.js --platform claude", "timeout": 5 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/verify-gate.js --platform claude", "timeout": 5 }
         ]
       }
     ]

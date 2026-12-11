@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { globToRegExp } = require('../../core/guard/evaluate.js');
+const { detectCommands, commandBlock } = require('./detect');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BLOCK_START = '<!-- managed:engineering-agent-workflow:start -->';
@@ -25,9 +26,14 @@ function managedBlock() {
   return m[0];
 }
 
-/** 目标仓库的新 AGENTS.md：项目事实骨架 + 契约块 */
-function projectAgentsMd() {
-  return fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8').replace(BLOCK_RE, managedBlock());
+/** 目标仓库的新 AGENTS.md：项目事实骨架（命令按构建文件探测）+ 契约块 */
+function projectAgentsMd(projectDir) {
+  const cmds = projectDir ? detectCommands(projectDir) : { build: [], test: [], lint: [] };
+  return fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8')
+    .replace('{{BUILD}}', commandBlock(cmds.build, '换成真实的构建命令'))
+    .replace('{{TEST}}', commandBlock(cmds.test, '换成真实的测试命令（ctest --output-on-failure / pytest -x）'))
+    .replace('{{LINT}}', commandBlock(cmds.lint, 'clang-format / ruff check / clang-tidy'))
+    .replace(BLOCK_RE, managedBlock());
 }
 
 /** 用户级契约文件（Claude ~/.claude/CLAUDE.md、Codex / DSH 用户级 AGENTS.md）首次创建时的内容 */

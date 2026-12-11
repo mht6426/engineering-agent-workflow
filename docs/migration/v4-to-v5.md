@@ -29,6 +29,8 @@ V4 的分层（契约 / 能力 / 策略 / 适配）是对的，但随着平台�
 | Shell 门禁 | 整条命令跑正则，`rm -rf / ; echo` 之类串联可绕过；引号里的文字会误报 | 按引号拆段逐段判定，递归 `$()`、反引号、`bash -c` / `eval` / `ssh`；shell 读凭据、写门禁配置也拦 |
 | `.env.example` 等 | 拒读 | 放行（已提交的示例文件，`git show` 本来就能读到）；`.env`、`.env.local` 仍拒 |
 | 格式化 hook | 编辑后无条件整文件格式化 | 仅当仓库有 `.clang-format` / ruff / black 配置时执行，避免整文件重排 |
+| 完成前验证 | Cursor 用 prompt 型 stop hook 让模型自查；Claude / Codex 无 | `core/hooks/verify-gate.js` 三平台共用：改了代码未跑构建 / 测试就退回一次，确定性判断、不额外调用模型 |
+| 目标仓库 `AGENTS.md` | Build / Test 段是 TODO | 新建时按构建文件探测并填好命令（已有文件不动） |
 | Claude 旧 permissions | 需手工删 | 重装时自动剔除本工具写过的条目（精确匹配），用户自己的条目保留 |
 | `--prune` | 只删文件 | 同时删掉因此变空的目录（如 V4 的分类目录） |
 | CI | 无 | `.github/workflows/ci.yml`：Linux / Windows × Node 20 / 22 跑 `validate.js` |

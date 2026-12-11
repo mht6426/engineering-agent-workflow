@@ -18,7 +18,7 @@ skills/<name>/         Agent Skills（扁平）：SKILL.md + reference/（长清
 core/
   policy/              安全策略（JSON 数据 + schema）
   guard/               平台无关判定引擎 + 单元测试
-  hooks/               跨平台共享 hook（格式化）
+  hooks/               跨平台共享 hook（按配置格式化、验证门）
   mcp/                 推荐 MCP 清单与显式禁用项
 adapters/
   platforms.json       各平台落位事实（Skills 目录、契约位置、作用域），安装器与 --doctor 共读
@@ -81,6 +81,7 @@ node scripts/validate.js --doctor     # 体检本机实际生效的配置
 | **Progressive disclosure** | `SKILL.md` 只留决策路径，长清单进 `reference/`，能自动化的进 `scripts/` |
 | **可度量** | 质量信号是 `evals/` 的行为回归与 `core/guard` 单测，不是"文件是否存在" |
 | **输出按问题缩放** | 简单问题直接答；八段模板只用于改代码 / 调试 / 正式审查 |
+| **验证靠机制，不靠自觉** | 新建目标仓库 `AGENTS.md` 时按 CMake / Meson / Make / autotools / pytest / tox 探测并填好 build、test、lint 命令；验证门 hook（Cursor / Claude / Codex）在 agent 改了代码却没跑过这些命令时退回一次，第二次放行，让无法运行测试的情况说明原因即可 |
 | **门禁不静默失效** | 引擎缺失时拦截并在 sessionStart 明确告警；平台不执行 `ask` 时按策略改判，`--doctor` 直接跑已安装的 shim 验证 |
 | **沙箱为主、正则为辅** | `core/policy` 的 `sandbox` 段渲染成平台沙箱配置（网络默认拒绝）；正则门禁按命令段判定（拆 `;` `&&` `|`、递归 `$()` 与 `bash -c`），只负责明显危险命令的快速拒绝——`python -c`、自写脚本里的操作它看不见，要靠沙箱 |
 
@@ -99,7 +100,8 @@ node evals/runner.js --cli "claude -p" --judge "claude -p" --repeat 3 --record -
 |------|------|
 | `core/guard/evaluate.test.js` | 25 组：引号/通配绕过、命令串联与嵌套执行、引号内数据不误报、`+refspec` 强推、系统目录、shell 读凭据 / 写门禁配置、MCP 白名单、平台 ask 降级、密钥误伤 |
 | `core/hooks/format-edited.test.js` | 3 组：无格式化配置不动文件、就近配置选格式化器、不越过仓库根 |
-| `scripts/install.test.js` | 31 组：内容保留、幂等、`--prune` 不误删、V4 残留清理、跨平台并存、扁平落位、**契约块与仓库一致（项目 / Cursor / Claude / Codex 用户级）**、Claude 旧 permissions 自动清理、`guard` 字段与落盘一致、三个平台 shim 端到端、dry-run、参数校验 |
+| `core/hooks/verify-gate.test.js` | 6 组：三个平台的退回协议、验证后放行、再次编辑重新要求、文档改动不触发、AGENTS.md 声明的命令、异常放行 |
+| `scripts/install.test.js` | 34 组：构建命令探测、内容保留、幂等、`--prune` 不误删、V4 残留清理、跨平台并存、扁平落位、**契约块与仓库一致（项目 / Cursor / Claude / Codex 用户级）**、Claude 旧 permissions 自动清理、`guard` 字段与落盘一致、三个平台 shim 端到端、dry-run、参数校验 |
 | `evals/runner.test.js` | 2 组：fixture 隔离（agent 看不到参考答案）、rubric 必须项与重复运行通过率 |
 
 ## 平台差异

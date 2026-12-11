@@ -89,7 +89,10 @@ function checkRequiredFiles() {
     'scripts/install.js',
     'scripts/install.test.js',
     'scripts/lib/render.js',
+    'scripts/lib/detect.js',
     'core/hooks/format-edited.test.js',
+    'core/hooks/verify-gate.js',
+    'core/hooks/verify-gate.test.js',
   ];
   const missing = required.filter((r) => !fs.existsSync(path.join(ROOT, r)));
   missing.length ? missing.forEach((m) => fail(`缺失 ${m}`)) : ok(`${required.length} 个必需文件齐备`);
