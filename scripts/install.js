@@ -5,7 +5,9 @@
  * 跨平台安装器（取代 restore.ps1 / restore.sh / install-portable.*）。
  *
  * 设计要点：
- * - 一份来源，多平台落位：Skills 优先装到跨工具约定目录 `.agents/skills`
+ * - 平台落位事实在 adapters/platforms.json（Skills 目录、契约位置、支持的作用域）；
+ *   这里只有通用流程 + 每个平台一个 setup 函数处理它特有的 hook / 配置文件
+ * - 一份来源，多平台落位：Skills 源目录是扁平的 skills/<name>/，各平台原样复制
  * - 记录 manifest，支持 --prune 清理上一版遗留文件（旧脚本只覆盖不清理，导致配置漂移）
  * - AGENTS.md 用受管理块合并，不覆盖用户自己写的项目事实
  * - 不自动改写 MCP 配置（含 token），只给出建议，由 validate.js --doctor 检查
@@ -20,32 +22,35 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const render = require('./lib/render');
 
 const ROOT = path.resolve(__dirname, '..');
 const MANIFEST = '.agent-workflow-manifest.json';
-const BLOCK_START = '<!-- managed:engineering-agent-workflow:start -->';
-const BLOCK_END = '<!-- managed:engineering-agent-workflow:end -->';
 
-const PLATFORMS = ['cursor', 'claude', 'codex', 'generic'];
+const PLATFORM_SPECS = Object.fromEntries(
+  Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'platforms.json'), 'utf8')))
+    .filter(([k]) => !k.startsWith('_'))
+);
+const PLATFORMS = Object.keys(PLATFORM_SPECS);
 
 function usage() {
+  const rows = PLATFORMS.map((p) => {
+    const s = PLATFORM_SPECS[p];
+    const guard = s.guard ? (s.guardScope ? `有（仅 ${s.guardScope}）` : '有') : '无';
+    return `  ${p.padEnd(8)} ${s.scopes.join('/').padEnd(13)} Skills → ${s.skillsDir.padEnd(16)} 门禁 hook：${guard}`;
+  }).join('\n');
   console.log(`用法: node scripts/install.js --platform <${PLATFORMS.join('|')}> [选项]
 
 选项:
-  --target user            安装到用户级目录（默认；codex/generic 需配合 --project）
+  --target user            安装到用户级目录（默认；只支持 project 作用域的平台需配合 --project）
   --project <dir>          安装到指定仓库（项目级）
   --prune                  删除上次安装留下、本次不再需要的文件（依据 manifest）
   --migrate                清理 V3 遗留产物（V3 不写 manifest，--prune 覆盖不到）
   --dry-run                只打印将要做什么
   --force                  覆盖已存在的非受管理文件
 
-落位:
-  cursor  user     ~/.cursor/{core,hooks,hooks.json,sandbox.json,rules,agents} + ~/.agents/skills
-  cursor  project  <repo>/.cursor/{core,hooks,hooks.json,sandbox.json} + <repo>/.agents/skills + AGENTS.md
-  claude  user     ~/.claude/{core,hooks,settings.json,skills}
-  claude  project  <repo>/.claude/{core,hooks,settings.json,skills} + AGENTS.md + CLAUDE.md
-  codex   project  <repo>/.codex/{hooks,hooks.json} + <repo>/.agents/{skills,core} + AGENTS.md
-  generic project  <repo>/.agents/{skills,core} + AGENTS.md
+平台（落位事实见 adapters/platforms.json）:
+${rows}
 `);
 }
 
@@ -101,6 +106,15 @@ class Installer {
     }
   }
 
+  /**
+   * 内容已是最新、本次没有落盘的文件。仍必须登记进本次安装清单：
+   * --prune 按"上次有、这次没有"判残留，不登记就会把没改动的文件当遗留删掉。
+   */
+  keep(dest) {
+    this.written.push(dest);
+    console.log('  保留（内容已是最新）', dest);
+  }
+
   note(msg) { this.notes.push(msg); }
 }
 
@@ -111,30 +125,24 @@ function installCore(inst, coreDest) {
   inst.copyFile(path.join(ROOT, 'core', 'hooks', 'format-edited.js'), path.join(coreDest, 'hooks', 'format-edited.js'));
 }
 
-/** Skills 落位：cursor/codex/generic 用跨工具约定 .agents/skills；claude 用自己的目录 */
-function skillsDest(platform, base) {
-  return platform === 'claude' ? path.join(base, '.claude', 'skills') : path.join(base, '.agents', 'skills');
+/** 源目录约定为扁平的 skills/<name>/SKILL.md（Agent Skills 标准布局），各平台原样复制 */
+function listSkillDirs() {
+  const skillsRoot = path.join(ROOT, 'skills');
+  const dirs = [];
+  for (const ent of fs.readdirSync(skillsRoot, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const dir = path.join(skillsRoot, ent.name);
+    if (!fs.existsSync(path.join(dir, 'SKILL.md'))) {
+      throw new Error(`skills/${ent.name}/ 下没有 SKILL.md——源目录必须是扁平的 skills/<name>/SKILL.md`);
+    }
+    dirs.push(dir);
+  }
+  return dirs;
 }
 
 function installSkills(inst, dest) {
-  const skillsRoot = path.join(ROOT, 'skills');
-  const dirs = [];
-  (function walk(dir) {
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, ent.name);
-      if (ent.isDirectory()) walk(p);
-      else if (ent.name === 'SKILL.md') dirs.push(path.dirname(p));
-    }
-  })(skillsRoot);
-
-  for (const srcDir of dirs) {
-    // Claude 目录不支持嵌套分类，用扁平的 skill 名；其余保留分类路径
-    const rel = path.relative(skillsRoot, srcDir);
-    const target = dest.endsWith(path.join('.claude', 'skills'))
-      ? path.join(dest, path.basename(srcDir))
-      : path.join(dest, rel);
-    inst.copyTree(srcDir, target);
-  }
+  const dirs = listSkillDirs();
+  for (const srcDir of dirs) inst.copyTree(srcDir, path.join(dest, path.basename(srcDir)));
   return dirs.length;
 }
 
@@ -142,22 +150,24 @@ function renderPlaceholders(text, hooksDir, coreDir) {
   return text.replace(/\{\{HOOKS_DIR\}\}/g, hooksDir).replace(/\{\{CORE_DIR\}\}/g, coreDir);
 }
 
-/** AGENTS.md：只替换受管理块，用户写的构建/测试/坑保持原样 */
-function mergeAgentsMd(inst, dest, force) {
-  const tmpl = fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8');
-  const blockMatch = tmpl.match(new RegExp(`${BLOCK_START}[\\s\\S]*?${BLOCK_END}`));
-  const block = blockMatch ? blockMatch[0] : '';
+/**
+ * 契约文件合并：只替换受管理块，块外用户写的构建 / 测试 / 坑 / 个人偏好保持原样。
+ * 用户级契约（userLevel）只放跨项目契约，不放任何仓库的 build/test。
+ */
+function mergeContract(inst, dest, force, userLevel) {
+  const fresh = userLevel ? render.userContract() : render.projectAgentsMd();
+  const block = render.managedBlock();
 
   if (!fs.existsSync(dest)) {
-    inst.write(dest, tmpl);
-    inst.note(`已创建 ${dest}——请把 TODO 换成该仓库真实的 build / test 命令`);
+    inst.write(dest, fresh);
+    if (!userLevel) inst.note(`已创建 ${dest}——请把 TODO 换成该仓库真实的 build / test 命令`);
     return;
   }
 
   const current = fs.readFileSync(dest, 'utf8');
-  if (current.includes(BLOCK_START)) {
-    const updated = current.replace(new RegExp(`${BLOCK_START}[\\s\\S]*?${BLOCK_END}`), block);
-    if (updated === current) { console.log('  跳过（受管理块已是最新）', dest); return; }
+  if (current.includes(render.BLOCK_START)) {
+    const updated = current.replace(render.BLOCK_RE, block);
+    if (updated === current) { inst.keep(dest); return; }
     inst.write(dest, updated);
     return;
   }
@@ -167,7 +177,7 @@ function mergeAgentsMd(inst, dest, force) {
     inst.note(`已向已有的 ${dest} 追加受管理块，未改动你原有内容`);
     return;
   }
-  inst.write(dest, tmpl);
+  inst.write(dest, fresh);
 }
 
 function mergeClaudeMd(inst, dest) {
@@ -175,7 +185,7 @@ function mergeClaudeMd(inst, dest) {
   if (!fs.existsSync(dest)) { inst.write(dest, tmpl); return; }
 
   const current = fs.readFileSync(dest, 'utf8');
-  if (/^\s*@AGENTS\.md/m.test(current)) { console.log('  跳过（已导入 AGENTS.md）', dest); return; }
+  if (/^\s*@AGENTS\.md/m.test(current)) { inst.keep(dest); return; }
   inst.write(dest, `@AGENTS.md\n\n${current.trimStart()}`);
   inst.note(`已在 ${dest} 顶部插入 @AGENTS.md 导入（Claude Code 只在没有 CLAUDE.md 时才直接读 AGENTS.md）`);
 }
@@ -194,26 +204,17 @@ function mergeJson(target, incoming) {
   return incoming;
 }
 
-/** 把 policy.sandbox 渲染成 Cursor sandbox.json 的字段 */
-function renderCursorSandbox() {
-  const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'policy', 'agent-policy.json'), 'utf8'));
-  const s = policy.sandbox || {};
-  const net = s.network || {};
-  return {
-    type: s.filesystem?.write === 'readonly' ? 'workspace_readonly' : 'workspace_readwrite',
-    networkPolicy: { default: net.default || 'deny', allow: net.allow || [], deny: net.deny || [] },
-  };
-}
-
-/** JSON 配置合并写入：已有文件保留用户的键，非法 JSON 时不覆盖 */
-function writeMergedJson(inst, dest, incoming) {
+/** JSON 配置合并写入：已有文件保留用户的键，非法 JSON 时不覆盖。prepare 可在合并前剔除本工具认领的旧值 */
+function writeMergedJson(inst, dest, incoming, prepare = (x) => x) {
   let merged = incoming;
   if (fs.existsSync(dest)) {
     try {
-      merged = mergeJson(JSON.parse(fs.readFileSync(dest, 'utf8')), incoming);
+      merged = mergeJson(prepare(JSON.parse(fs.readFileSync(dest, 'utf8'))), incoming);
       inst.note(`已合并进已有的 ${dest}（保留你原有的键）`);
     } catch {
       inst.note(`${dest} 不是合法 JSON，已跳过合并，请手工处理`);
+      // 读不懂的文件不动它，但也要登记：否则 --prune 会把它当成本次不再需要的遗留删掉
+      inst.keep(dest);
       return;
     }
   }
@@ -273,6 +274,17 @@ function migrateLegacy(inst, platform, isProject) {
   }
 }
 
+/** 删完文件后，逐级删掉因此变空的目录（如 V4 的 skills/<分类>/），止于 base；非空目录不动 */
+function removeEmptyParents(file, base) {
+  const stop = path.resolve(base);
+  for (let dir = path.dirname(file); dir.startsWith(stop) && dir !== stop; dir = path.dirname(dir)) {
+    try {
+      if (fs.readdirSync(dir).length) return;
+      fs.rmdirSync(dir);
+    } catch { return; }
+  }
+}
+
 /** 只清理**同一平台**上次装的文件：同一仓库可能同时装了 cursor 与 claude，不能互删 */
 function pruneStale(inst, base, previousFiles, current) {
   const now = new Set(current.map((f) => path.resolve(f)));
@@ -281,20 +293,19 @@ function pruneStale(inst, base, previousFiles, current) {
   for (const f of stale) {
     if (inst.dryRun) { console.log('  [dry-run] 删除遗留', f); continue; }
     fs.rmSync(f, { force: true });
+    removeEmptyParents(f, base);
     console.log('  删除遗留', f);
   }
 }
 
-// ---------- 各平台安装 ----------
+// ---------- 各平台特有的 hook / 配置 ----------
+// 契约与 Skills 的落位由 installPlatform 按 platforms.json 统一处理，这里只放平台独有的部分。
 
-function installCursor(inst, args) {
-  const isProject = Boolean(args.project);
-  const base = isProject ? path.resolve(args.project) : path.join(os.homedir());
-  const cursorDir = isProject ? path.join(base, '.cursor') : path.join(base, '.cursor');
+function setupCursor({ inst, base, isProject, policy, spec }) {
+  const cursorDir = path.join(base, '.cursor');
   const hooksDir = path.join(cursorDir, 'hooks');
-  const coreDir = path.join(cursorDir, 'core');
 
-  installCore(inst, coreDir);
+  installCore(inst, path.join(cursorDir, 'core'));
   inst.copyFile(path.join(ROOT, 'adapters', 'cursor', 'hooks', 'guard.js'), path.join(hooksDir, 'guard.js'));
   inst.copyFile(path.join(ROOT, 'adapters', 'cursor', 'hooks', 'session-start.js'), path.join(hooksDir, 'session-start.js'));
 
@@ -306,31 +317,22 @@ function installCursor(inst, args) {
     `${prefix}/core`
   );
   inst.write(path.join(cursorDir, 'hooks.json'), rendered);
-  writeMergedJson(inst, path.join(cursorDir, 'sandbox.json'), renderCursorSandbox());
+  writeMergedJson(inst, path.join(cursorDir, 'sandbox.json'), render.cursorSandbox(policy));
   inst.note('sandbox.json 只约束沙箱内执行的命令；命中 Cursor 命令 allowlist 的命令会跳过沙箱，请保持 allowlist 精简');
 
   if (!isProject) {
-    inst.copyTree(path.join(ROOT, 'adapters', 'cursor', 'rules'), path.join(cursorDir, 'rules'));
+    // Cursor 没有用户级 AGENTS.md：契约以 alwaysApply 规则落位，正文同样取自仓库 AGENTS.md 的受管理块
+    inst.write(path.join(base, spec.contract.userRule), render.cursorUserRule());
     inst.copyTree(path.join(ROOT, 'adapters', 'cursor', 'agents'), path.join(cursorDir, 'agents'));
-    inst.note('用户级 Rules / Agents 已安装。请手工清理 Cursor 设置里的 User Rules——那份长人设会与 AGENTS.md 冲突');
-  } else {
-    mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
+    inst.note('用户级契约规则 / Agents 已安装。请手工清理 Cursor 设置里的 User Rules——那份长人设会与契约冲突');
   }
-
-  const n = installSkills(inst, skillsDest('cursor', base));
-  inst.note(`已安装 ${n} 个 Skill 到 .agents/skills（Cursor 与 Codex 共用同一份）`);
-  return base;
 }
 
-function installClaude(inst, args) {
-  const isProject = Boolean(args.project);
-  const base = isProject ? path.resolve(args.project) : os.homedir();
+function setupClaude({ inst, base, isProject, policy }) {
   const claudeDir = path.join(base, '.claude');
-  const hooksDir = path.join(claudeDir, 'hooks');
-  const coreDir = path.join(claudeDir, 'core');
 
-  installCore(inst, coreDir);
-  inst.copyFile(path.join(ROOT, 'adapters', 'claude-code', 'hooks', 'guard.js'), path.join(hooksDir, 'guard.js'));
+  installCore(inst, path.join(claudeDir, 'core'));
+  inst.copyFile(path.join(ROOT, 'adapters', 'claude-code', 'hooks', 'guard.js'), path.join(claudeDir, 'hooks', 'guard.js'));
 
   const prefix = isProject ? '.claude' : path.join(os.homedir(), '.claude').replace(/\\/g, '/');
   const raw = renderPlaceholders(
@@ -340,46 +342,83 @@ function installClaude(inst, args) {
   );
   const incoming = JSON.parse(raw);
   delete incoming._comment;
+  incoming.permissions = render.claudePermissions(policy);
 
-  writeMergedJson(inst, path.join(claudeDir, 'settings.json'), incoming);
+  const owned = render.ownedClaudePermissions(policy);
+  writeMergedJson(inst, path.join(claudeDir, 'settings.json'), incoming, (current) => {
+    const perms = current.permissions;
+    if (!perms || typeof perms !== 'object') return current;
+    for (const key of ['ask', 'deny']) {
+      if (Array.isArray(perms[key])) perms[key] = perms[key].filter((x) => !owned[key].includes(x));
+    }
+    return current;
+  });
 
   if (isProject) {
-    mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
     mergeClaudeMd(inst, path.join(base, 'CLAUDE.md'));
   } else {
-    inst.note('用户级不写 ~/.claude/CLAUDE.md（那是你的个人记忆）；项目级安装会写入 @AGENTS.md 导入');
+    inst.note('契约以受管理块合并进 ~/.claude/CLAUDE.md，块外你的个人记忆不受影响');
   }
-
-  const n = installSkills(inst, skillsDest('claude', base));
-  inst.note(`已安装 ${n} 个 Skill 到 .claude/skills（Claude Code 暂不读 .agents/skills）`);
-  return base;
+  inst.note('Claude Code 暂不读 .agents/skills，Skills 单独落到 .claude/skills');
 }
 
-function installCodex(inst, args) {
-  if (!args.project) throw new Error('codex 需要 --project <dir>（AGENTS.md 与 .agents/skills 都是仓库级）');
-  const base = path.resolve(args.project);
-
+function setupCodex({ inst, base, isProject }) {
+  if (!isProject) {
+    // hooks.json 用 git rev-parse 定位仓库内的 shim，只能装在项目级
+    inst.note('Codex 用户级只落契约（~/.codex/AGENTS.md）与 Skills（~/.agents/skills）；PreToolUse 门禁需在各仓库做项目级安装');
+    inst.note('sandbox + approval 是用户级的边界：参考 adapters/codex/config.toml.example 手工合并到 ~/.codex/config.toml');
+    return;
+  }
   installCore(inst, path.join(base, '.agents', 'core'));
   inst.copyFile(path.join(ROOT, 'adapters', 'claude-code', 'hooks', 'guard.js'), path.join(base, '.codex', 'hooks', 'guard.js'));
   const incoming = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'codex', 'hooks.json'), 'utf8'));
   writeMergedJson(inst, path.join(base, '.codex', 'hooks.json'), incoming);
-  mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
-  const n = installSkills(inst, skillsDest('codex', base));
 
-  inst.note(`已安装 ${n} 个 Skill 到 .agents/skills（Codex 官方位置）`);
   inst.note('已写入 .codex/hooks.json：首次启动 Codex 后运行 /hooks 信任该 hook，否则不会执行');
   inst.note('sandbox + approval 仍是第一道边界：参考 adapters/codex/config.toml.example 手工合并到 ~/.codex/config.toml');
-  return base;
 }
 
-function installGeneric(inst, args) {
-  if (!args.project) throw new Error('generic 需要 --project <dir>');
-  const base = path.resolve(args.project);
+/**
+ * DSH（DeepSeek Harness）。
+ *
+ * 落位依据（随发行版的 @deepseek-ai/dsh-skill-filesystem 与 dsh-agent-instructions）：
+ * - 技能根含 <repo>/.agents/skills(200) 与 ~/.agents/skills(500)，只发现一层 <root>/<name>/SKILL.md；
+ *   源目录已是扁平布局，因此与 Cursor / Codex 共用 .agents/skills
+ * - 指令链：用户级 $DSH_HOME/AGENTS.md → <agentsHome>/AGENTS.md；项目级从 .git 根到 cwd
+ *
+ * 本平台不落 hook：发行版没有携带 @deepseek-ai/dsh-hooks-claude-code 这类桥接包，
+ * 正则门禁在 DSH 上没有执行缝。边界由 DSH 自己的 sandbox 模式与 approval 预设承担，
+ * 不要在文档或提示里假装我们的 guard 在这里生效。
+ */
+function setupDsh({ inst }) {
+  inst.note('DSH 对指令与技能都是热加载：换工作目录会在下一次请求前重载项目指令链，技能增删无需重启');
+  inst.note('本平台不写 hook：边界是 DSH 的 sandbox 模式（read-only/workspace-write/full）+ approval 预设，不是 core/guard 的正则门禁');
+}
+
+function setupGeneric({ inst, base }) {
   installCore(inst, path.join(base, '.agents', 'core'));
-  mergeAgentsMd(inst, path.join(base, 'AGENTS.md'), args.force);
-  const n = installSkills(inst, skillsDest('generic', base));
-  inst.note(`已安装 ${n} 个 Skill 到 .agents/skills`);
   inst.note('该平台无 Hook 适配：请用平台自身的权限/沙箱机制，或在 CI 里调用 .agents/core/guard/evaluate.js');
+}
+
+const SETUP = { cursor: setupCursor, claude: setupClaude, codex: setupCodex, dsh: setupDsh, generic: setupGeneric };
+
+function installPlatform(inst, platform, args) {
+  const spec = PLATFORM_SPECS[platform];
+  const setup = SETUP[platform];
+  if (!setup) throw new Error(`adapters/platforms.json 登记了 ${platform}，但 install.js 没有对应的 setup 函数`);
+
+  const isProject = Boolean(args.project);
+  const base = isProject ? path.resolve(args.project) : os.homedir();
+  setup({ inst, args, spec, base, isProject, policy: render.readPolicy() });
+
+  if (isProject && spec.contract?.project) {
+    mergeContract(inst, path.join(base, spec.contract.project), args.force, false);
+  } else if (!isProject && spec.contract?.user) {
+    mergeContract(inst, path.join(base, spec.contract.user), args.force, true);
+  }
+
+  const n = installSkills(inst, path.join(base, spec.skillsDir));
+  inst.note(`已安装 ${n} 个 Skill 到 ${spec.skillsDir}`);
   return base;
 }
 
@@ -388,7 +427,7 @@ function installGeneric(inst, args) {
  * 而"装了一半"比"没装"更危险：Skills 缺失不会报错，只会让 agent 静默变笨。
  */
 function verifyInstall(inst, base) {
-  const sourceSkills = walkCount(path.join(ROOT, 'skills'));
+  const sourceSkills = listSkillDirs().length;
   const writtenSkills = inst.written.filter((f) => path.basename(f) === 'SKILL.md').length;
   const problems = [];
 
@@ -410,37 +449,27 @@ function verifyInstall(inst, base) {
   return true;
 }
 
-function walkCount(dir) {
-  let n = 0;
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (ent.isDirectory()) n += walkCount(path.join(dir, ent.name));
-    else if (ent.name === 'SKILL.md') n++;
-  }
-  return n;
-}
-
 function main() {
   const args = parseArgs(process.argv);
   if (args.help || !args.platform) { usage(); process.exit(args.platform ? 0 : 1); }
   if (!PLATFORMS.includes(args.platform)) { console.error('不支持的平台:', args.platform); process.exit(1); }
   if (args.project && !fs.existsSync(args.project)) { console.error('目标仓库不存在:', args.project); process.exit(1); }
-  if (!args.project && ['codex', 'generic'].includes(args.platform)) {
-    console.error(`${args.platform} 需要 --project <dir>`); process.exit(1);
+  if (args.target && args.target !== 'user') {
+    console.error(`--target 只接受 user；项目级请用 --project <dir>（收到: ${args.target}）`); process.exit(1);
+  }
+  if (args.target && args.project) { console.error('--target user 与 --project 不能同时使用'); process.exit(1); }
+  const spec = PLATFORM_SPECS[args.platform];
+  if (!args.project && !spec.scopes.includes('user')) {
+    console.error(`${args.platform} 需要 --project <dir>（只支持项目级安装）`); process.exit(1);
   }
 
   const inst = new Installer(args.dryRun);
-  console.log(`安装 ${args.platform}（${args.project ? '项目级: ' + path.resolve(args.project) : '用户级'}）`);
+  console.log(`安装 ${spec.label}（${args.project ? '项目级: ' + path.resolve(args.project) : '用户级'}）`);
 
   // 先清理再安装：否则旧 Skills 目录会与新位置并存
   if (args.migrate) migrateLegacy(inst, args.platform, Boolean(args.project));
 
-  let base;
-  switch (args.platform) {
-    case 'cursor': base = installCursor(inst, args); break;
-    case 'claude': base = installClaude(inst, args); break;
-    case 'codex': base = installCodex(inst, args); break;
-    default: base = installGeneric(inst, args);
-  }
+  const base = installPlatform(inst, args.platform, args);
 
   const manifestPath = path.join(base, MANIFEST);
   const previous = readManifest(base);
@@ -466,7 +495,7 @@ function main() {
 
   console.log('\n下一步:');
   console.log('  node scripts/validate.js --doctor    # 体检实际生效的配置');
-  if (args.platform === 'cursor') console.log('  重启 Cursor 以加载 Hooks 与 Rules');
+  if (spec.nextStep) console.log(`  ${spec.nextStep}`);
   if (!args.prune && previousFiles.length) {
     console.log('  上次安装留有记录，可加 --prune 清理该平台已不需要的文件');
   }

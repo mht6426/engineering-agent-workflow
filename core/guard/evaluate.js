@@ -27,9 +27,17 @@ function loadPolicy(policyPath = DEFAULT_POLICY_PATH) {
 
 const ALLOW = (reason = '') => ({ decision: 'allow', reason, ruleId: null });
 
-/** 规则匹配：pattern 必中；and 全中；unless 命中则整条规则不适用 */
-function ruleMatches(rule, text) {
-  if (!new RegExp(rule.pattern, 'i').test(text)) return false;
+/**
+ * 规则匹配：pattern 必须在引号外命中（引号里是数据，如提交信息里写到 "git push --force"）；
+ * and 全中；unless 命中则整条规则不适用。and / unless 看整段原文，因为目标常带引号（rm -rf "/"）。
+ */
+function ruleMatches(rule, text, mask) {
+  const head = new RegExp(rule.pattern, 'gi');
+  let hit = false;
+  for (const m of text.matchAll(head)) {
+    if (!mask || !mask[m.index]) { hit = true; break; }
+  }
+  if (!hit) return false;
   for (const extra of rule.and || []) {
     if (!new RegExp(extra, 'i').test(text)) return false;
   }
@@ -39,24 +47,259 @@ function ruleMatches(rule, text) {
   return true;
 }
 
+// 只有后接这些字符时反斜杠才是转义；否则按字面保留，Windows 路径（C:\Users\x）才不会被吃掉
+const ESCAPABLE = new Set([' ', '\t', '"', "'", '\\', '$', '`', ';', '&', '|', '<', '>', '(', ')', '\n']);
+
+/** 找与 open 处 "(" 配对的 ")"；不配对返回 -1 */
+function matchParen(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
 /**
- * Shell 命令判定。deny 优先于 ask，命中即返回。
+ * 词法扫描：标出引号内的字符（mask），切出 ; && || | & 换行与括号分隔的段，
+ * 并取出 $(...)、<(...)、`...` 里的子命令（它们在双引号里也会执行）。
+ */
+function scanShell(text) {
+  const mask = new Array(text.length).fill(false);
+  const cuts = [];
+  const subs = [];
+  let balanced = true;
+  let q = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q === "'") {
+      if (ch === "'") q = null; else mask[i] = true;
+      continue;
+    }
+    if (ch === '\\' && ESCAPABLE.has(text[i + 1])) {
+      mask[i] = mask[i + 1] = Boolean(q) || mask[i];
+      i++;
+      continue;
+    }
+    if ((ch === '$' || ((ch === '<' || ch === '>') && !q)) && text[i + 1] === '(') {
+      const end = matchParen(text, i + 1);
+      if (end < 0) { balanced = false; continue; }
+      subs.push(text.slice(i + 2, end));
+      for (let k = i; k <= end; k++) mask[k] = true;
+      i = end;
+      continue;
+    }
+    if (ch === '`') {
+      const end = text.indexOf('`', i + 1);
+      if (end < 0) { balanced = false; continue; }
+      subs.push(text.slice(i + 1, end));
+      for (let k = i; k <= end; k++) mask[k] = true;
+      i = end;
+      continue;
+    }
+    if (q === '"') {
+      if (ch === '"') q = null; else mask[i] = true;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { q = ch; continue; }
+    const two = text.slice(i, i + 2);
+    if (two === '&&' || two === '||') { cuts.push([i, i + 2]); i++; continue; }
+    if (ch === '&' && (text[i - 1] === '>' || text[i - 1] === '<' || text[i + 1] === '>')) continue;
+    // 子 shell / 分组的括号也是段边界：(rm -rf /) 的目标后面紧跟的是 ")"
+    if (';|&\n\r()'.includes(ch)) cuts.push([i, i + 1]);
+  }
+  if (q) balanced = false;
+
+  const segments = [];
+  let start = 0;
+  for (const [a, b] of [...cuts, [text.length, text.length]]) {
+    if (a > start) segments.push({ text: text.slice(start, a), mask: mask.slice(start, a) });
+    start = b;
+  }
+  return { mask, segments, subs, balanced };
+}
+
+/** 按 shell 规则切词（去引号、处理转义），重定向单独成 { redirect } 记号 */
+function tokenize(text) {
+  const out = [];
+  let cur = '';
+  let has = false;
+  let q = null;
+  const flush = () => { if (cur || has) out.push(cur); cur = ''; has = false; };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === q) q = null;
+      else if (ch === '\\' && q === '"' && ESCAPABLE.has(text[i + 1])) cur += text[++i];
+      else cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { q = ch; has = true; continue; }
+    if (ch === '\\' && ESCAPABLE.has(text[i + 1])) { cur += text[++i]; has = true; continue; }
+    if (/\s/.test(ch)) { flush(); continue; }
+    if (ch === '>' || ch === '<') {
+      if (/^(\d+|&)$/.test(cur)) { cur = ''; has = false; } else flush();
+      let op = ch;
+      while ('>&|'.includes(text[i + 1] || '\0') && text[i + 1]) op += text[++i];
+      out.push({ redirect: op });
+      continue;
+    }
+    cur += ch;
+    has = true;
+  }
+  flush();
+  return out;
+}
+
+const PREFIX_COMMANDS = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'nohup', 'nice', 'time', 'builtin', 'stdbuf', 'timeout']);
+const READ_COMMANDS = new Set([
+  'cat', 'tac', 'nl', 'less', 'more', 'head', 'tail', 'bat', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'awk', 'sed',
+  'cut', 'sort', 'uniq', 'diff', 'cmp', 'strings', 'xxd', 'hexdump', 'od', 'base64', 'jq', 'yq', 'source', '.',
+  'cp', 'scp', 'rsync', 'tar', 'zip', 'gzip', 'openssl', 'gpg', 'curl', 'wget', 'nc', 'python', 'python3', 'node',
+  'perl', 'ruby', 'type', 'get-content', 'gc', 'select-string',
+]);
+const WRITE_COMMANDS = new Set([
+  'tee', 'cp', 'mv', 'rm', 'ln', 'install', 'truncate', 'chmod', 'chown', 'touch', 'rsync', 'unlink', 'shred', 'dd',
+  'set-content', 'add-content', 'out-file', 'new-item', 'remove-item', 'copy-item', 'move-item',
+]);
+const INPLACE_EDITORS = new Set(['sed', 'perl', 'ruby']);
+
+const baseName = (t) => String(t).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.exe$/, '');
+
+/** 参数里像路径的部分：去掉选项、--opt= / KEY= 前缀与 curl 的 @ 前缀，跳过 URL */
+function pathArgs(args) {
+  const out = [];
+  for (const t of args) {
+    if (typeof t !== 'string' || !t || t.includes('://')) continue;
+    let v = t;
+    if (v.startsWith('-')) {
+      const eq = v.indexOf('=');
+      if (eq < 0) continue;
+      v = v.slice(eq + 1);
+    } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(v)) {
+      v = v.slice(v.indexOf('=') + 1);
+    }
+    if (v.startsWith('@')) v = v.slice(1);
+    if (v) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Tool 级的读写策略在 shell 里同样适用：`cat .env` 与用 Read 工具读 .env 是同一件事，
+ * `echo x > .cursor/hooks.json` 与用 Write 工具改它也是同一件事。
+ * 只看显式出现在命令里的路径；`grep -r KEY .` 这类间接读取要靠沙箱。
+ */
+function judgeShellPaths(text, policy) {
+  const toks = tokenize(text);
+  let k = 0;
+  while (k < toks.length) {
+    const t = toks[k];
+    if (typeof t !== 'string') break;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) { k++; continue; }
+    const b = baseName(t);
+    if (!PREFIX_COMMANDS.has(b)) break;
+    k++;
+    while (typeof toks[k] === 'string' && (toks[k].startsWith('-') || (b === 'env' && /^[A-Za-z_]\w*=/.test(toks[k])))) k++;
+    if (b === 'timeout' && /^\d/.test(toks[k] || '')) k++;
+  }
+  const head = typeof toks[k] === 'string' ? baseName(toks[k]) : '';
+  const args = toks.slice(k + 1);
+
+  const reads = [];
+  const writes = [];
+  for (let i = 0; i < toks.length; i++) {
+    const r = toks[i];
+    if (typeof r !== 'object') continue;
+    const target = typeof toks[i + 1] === 'string' ? toks[i + 1] : '';
+    if (!target) continue;
+    (r.redirect.startsWith('<') ? reads : writes).push(target);
+  }
+  const plain = args.filter((t) => typeof t === 'string');
+  const files = pathArgs(plain);
+  if (READ_COMMANDS.has(head)) reads.push(...files);
+  reads.push(...plain.filter((t) => t.startsWith('@')).map((t) => t.slice(1)));
+  const inplace = INPLACE_EDITORS.has(head) && plain.some((t) => /^-[a-zA-Z]*i/.test(t) || t === '--in-place');
+  if (WRITE_COMMANDS.has(head) || inplace) writes.push(...files);
+
+  for (const p of writes) {
+    const r = evaluateFileWrite(p, policy);
+    if (r.decision === 'deny') return { ...r, reason: `shell 命令会写入 ${p}。${r.reason}`, ruleId: `shell-${r.ruleId}` };
+  }
+  for (const p of reads) {
+    const r = evaluateFileRead(p, policy);
+    if (r.decision === 'deny') return { ...r, reason: `shell 命令会读取 ${p}。${r.reason}`, ruleId: `shell-${r.ruleId}` };
+  }
+  return null;
+}
+
+const askResult = (rule) => ({
+  decision: 'ask', reason: rule.message, ruleId: rule.id, ...(rule.fallback ? { fallback: rule.fallback } : {}),
+});
+
+/** 单段判定：deny 规则 → 路径读写 → ask 规则 */
+function judgeSegment(text, mask, policy, scope) {
+  const shell = policy.shell || {};
+  const inScope = (r) => (r.scope || 'segment') === scope;
+  for (const rule of (shell.deny || []).filter(inScope)) {
+    if (ruleMatches(rule, text, mask)) return { decision: 'deny', reason: rule.message, ruleId: rule.id };
+  }
+  if (scope === 'segment') {
+    const byPath = judgeShellPaths(text, policy);
+    if (byPath) return byPath;
+  }
+  for (const rule of (shell.ask || []).filter(inScope)) {
+    if (ruleMatches(rule, text, mask)) return askResult(rule);
+  }
+  return ALLOW();
+}
+
+// 段里出现这些包装命令时，它的引号参数本身就是要执行的命令（bash -c "..."、ssh host "..."、eval "..."）
+const SHELL_WRAPPER = /(?:^|[\s(])(?:(?:ba|z|da|k|fi)?sh|eval|su|ssh|xargs|watch|pwsh|powershell|cmd)(?:\.exe)?(?=\s|$)/i;
+const QUOTED = /'([^']*)'|"((?:[^"\\]|\\.)*)"/g;
+const MAX_DEPTH = 4;
+
+/** 多段结果合并：deny 优先；ask 中优先取不会被 fallback 放行的那条，避免低风险规则掩盖高风险规则 */
+function combineShell(results) {
+  const deny = results.find((r) => r.decision === 'deny');
+  if (deny) return deny;
+  const asks = results.filter((r) => r.decision === 'ask');
+  if (asks.length) return asks.find((r) => r.fallback !== 'allow') || asks[0];
+  return ALLOW();
+}
+
+/**
+ * Shell 命令判定。按 ; && || | & 换行切段逐段判定，取最严：
+ * 规则的 `$` 锚点只对段尾生效，`rm -rf / ; echo ok` 这类拼接不能再绕过。
+ * 规则可声明 scope: "command" 在整条命令上匹配（管道类规则，如 curl | sh）。
+ * 引号未闭合等无法可靠切分的输入按整条原文、不区分引号再判一次（宁严勿松）。
  * @param {string} command 完整命令行
  */
 function evaluateShell(command, policy = loadPolicy()) {
   if (!command || typeof command !== 'string') return ALLOW();
-  const shell = policy.shell || {};
-  for (const rule of shell.deny || []) {
-    if (ruleMatches(rule, command)) {
-      return { decision: 'deny', reason: rule.message, ruleId: rule.id };
+  const results = [];
+
+  const visit = (text, depth) => {
+    if (depth > MAX_DEPTH || !text.trim()) return;
+    const scan = scanShell(text);
+    results.push(judgeSegment(text, scan.balanced ? scan.mask : null, policy, 'command'));
+    if (!scan.balanced) {
+      for (const part of [text, ...text.split(/&&|\|\||[;|&\n]/)]) results.push(judgeSegment(part, null, policy, 'segment'));
     }
-  }
-  for (const rule of shell.ask || []) {
-    if (ruleMatches(rule, command)) {
-      return { decision: 'ask', reason: rule.message, ruleId: rule.id, ...(rule.fallback ? { fallback: rule.fallback } : {}) };
+    for (const seg of scan.segments) {
+      results.push(judgeSegment(seg.text, seg.mask, policy, 'segment'));
+      if (SHELL_WRAPPER.test(seg.text)) {
+        for (const m of seg.text.matchAll(QUOTED)) {
+          const inner = m[1] !== undefined ? m[1] : m[2].replace(/\\(["\\$`])/g, '$1');
+          visit(inner, depth + 1);
+        }
+      }
     }
-  }
-  return ALLOW();
+    for (const sub of scan.subs) visit(sub, depth + 1);
+  };
+
+  visit(command, 0);
+  return combineShell(results);
 }
 
 /**
@@ -160,6 +403,7 @@ function evaluateFileRead(filePath, policy = loadPolicy()) {
   const cfg = policy.fileRead || {};
   const normalized = String(filePath || '').replace(/\\/g, '/');
   if (!normalized) return ALLOW();
+  if ((cfg.allow || []).some((glob) => globToRegExp(glob).test(normalized))) return ALLOW('提交进仓库的示例 / 模板文件');
   for (const glob of cfg.deny || []) {
     if (globToRegExp(glob).test(normalized)) {
       return { decision: 'deny', reason: cfg.message || '该文件被策略禁止读取', ruleId: `file-read:${glob}` };

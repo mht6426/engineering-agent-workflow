@@ -21,7 +21,7 @@ node scripts/validate.js --doctor
 | `hooks/guard.js`、`hooks/session-start.js` | `~/.cursor/hooks/` | `<repo>/.cursor/hooks/` | 门禁 shim |
 | `hooks/hooks.json` | `~/.cursor/hooks.json` | `<repo>/.cursor/hooks.json` | 事件注册 |
 | `core/policy` 的 `sandbox` 段 | `~/.cursor/sandbox.json` | `<repo>/.cursor/sandbox.json` | 沙箱写入范围与网络白名单（与已有文件合并）|
-| `rules/engineering.mdc` | `~/.cursor/rules/` | — | 唯一 alwaysApply 规则 |
+| `rules/engineering.mdc` | `~/.cursor/rules/` | — | 唯一 alwaysApply 规则；安装时用仓库 `AGENTS.md` 受管理块填充 `{{CONTRACT}}` |
 | `agents/*.md` | `~/.cursor/agents/` | — | Subagent（薄壳，清单在 Skill 里）|
 | `skills/` | `~/.agents/skills/` | `<repo>/.agents/skills/` | 与 Codex 共用同一份 |
 
@@ -40,7 +40,7 @@ Skills 放 `.agents/skills` 而不是 `.cursor/skills`：Cursor 与 Codex 都读
 | `beforeMCPExecution` | `guard.js` | true | 默认拒绝未知 server / 非只读工具 |
 | `beforeReadFile` | `guard.js` | false | 凭据类文件不进上下文 |
 | `beforeSubmitPrompt` | `guard.js` | false | 对话中的密钥拦截 |
-| `afterFileEdit` | `core/hooks/format-edited.js` | — | clang-format / ruff |
+| `afterFileEdit` | `core/hooks/format-edited.js` | — | 仓库有 `.clang-format` / ruff / black 配置时才格式化 |
 | `stop` | prompt 型 | — | 提醒确认 build/test 与错误路径，不要求仪式化声明 |
 
 shell 与 MCP 用 `failClosed: true`：门禁脚本挂掉时**阻断**而不是放行。

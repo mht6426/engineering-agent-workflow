@@ -1,12 +1,6 @@
 ---
-description: 工程执行约束：证据优先、最小 diff、验证后才能声称完成。
+description: 工程行为契约（由 engineering-agent-workflow 的 scripts/install.js 从 AGENTS.md 受管理块生成，请勿手改）
 alwaysApply: true
 ---
 
-工作区若有 `AGENTS.md`，以其为准。否则适用下列约束：
-
-- 先读代码 / 日志 / trace 再下结论；最小 diff；匹配现有风格
-- **Build Success ≠ Verification Success**；未验证不要说"已修复 / 已完成"
-- 简单问题直接答，不套模板、不加流程声明头
-- 详细流程在匹配的 **Skill** 里，不要预读文档树
-- 危险操作由 **Hooks** 按 `core/policy/agent-policy.json` 拦截，不靠在提示词里写禁令
+{{CONTRACT}}

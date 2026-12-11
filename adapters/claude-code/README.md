@@ -30,18 +30,19 @@ Claude Code v2.1.277 起，仓库里**没有** `CLAUDE.md` 时会直接读 `AGEN
 |----|------|------|
 | `core/{policy,guard,hooks}` | `~/.claude/core/` 或 `<repo>/.claude/core/` | 策略与判定引擎 |
 | `hooks/guard.js` | `.claude/hooks/guard.js` | PreToolUse shim |
-| `settings.json` | `.claude/settings.json`（**合并**，保留你原有键）| 权限 + hooks |
+| `settings.json` + 策略渲染的 `permissions.deny` | `.claude/settings.json`（**合并**，保留你原有键）| 权限 + hooks |
 | `CLAUDE.md.tmpl` | `<repo>/CLAUDE.md` | `@AGENTS.md` 导入 |
-| `skills/` | `.claude/skills/`（扁平目录名）| Claude 暂不读 `.agents/skills` |
+| `skills/` | `.claude/skills/<name>/` | Claude 暂不读 `.agents/skills` |
 
-Skills 在这里是扁平的（`.claude/skills/<name>/`），不保留 `review/`、`debug/` 这类分类层级——
-Claude Code 的目录约定如此。同一份源在 Cursor/Codex 侧则保留分类。
+`permissions.deny` 不在模板里手写，由安装器从 `core/policy/agent-policy.json` 渲染：
+`fileRead.deny` → `Read(...)`，`fileWrite.deny` → `Edit(...)`（每条同时生成 `~/` 版本），
+外加 shell 规则里显式写的 `native.claude`。不生成 `ask`——hook 原生支持 ask，按策略精确判定。
 
 ## 两层边界，别搞混
 
 | 层 | 位置 | 特点 |
 |----|------|------|
-| 权限规则 | `settings.json` 的 `permissions.deny/ask` | **硬边界**，模型和提示词都无法绕过 |
+| 权限规则 | `settings.json` 的 `permissions.deny`（策略渲染）| **硬边界**，模型和提示词都无法绕过；hook 进程起不来时仍生效 |
 | PreToolUse hook | `hooks/guard.js` | 表达 policy 里更精细的规则（正则、参数顺序、MCP 工具白名单）|
 
 重要语义：hook 返回 `deny` 可以**收紧**（即使在 `bypassPermissions` 模式下也生效），

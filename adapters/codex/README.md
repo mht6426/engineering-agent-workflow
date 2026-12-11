@@ -3,10 +3,14 @@
 ## 安装
 
 ```bash
-node scripts/install.js --platform codex --project /path/to/repo
+node scripts/install.js --platform codex --target user --prune      # 全局契约 + Skills
+node scripts/install.js --platform codex --project /path/to/repo   # 项目契约 + Skills + 门禁
 ```
 
-落位：`<repo>/AGENTS.md`（受管理块合并）、`<repo>/.agents/skills/`、`<repo>/.agents/core/`、
+用户级落位：`~/.codex/AGENTS.md`（受管理块合并，块外内容保留）、`~/.agents/skills/`。
+不装 hook：`hooks.json` 用 `git rev-parse` 定位仓库内的 shim，只能项目级生效。
+
+项目级落位：`<repo>/AGENTS.md`（受管理块合并）、`<repo>/.agents/skills/`、`<repo>/.agents/core/`、
 `<repo>/.codex/hooks.json` + `<repo>/.codex/hooks/guard.js`。
 
 Codex 原生读项目根 `AGENTS.md`，无需桥接。Skills 官方位置是 `.agents/skills`

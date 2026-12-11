@@ -51,6 +51,15 @@ function install(dir, ...args) {
   });
 }
 
+/** 用户级安装：把 homedir 指到沙箱，绝不动真实的 ~/.cursor、~/.claude、~/.dsh */
+function installUser(home, ...args) {
+  return spawnSync(process.execPath, [INSTALL, ...args], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, USERPROFILE: home, HOME: home },
+  });
+}
+
 function sourceSkillCount() {
   let n = 0;
   (function walk(d) {
@@ -98,6 +107,27 @@ test('AGENTS.md: 重复安装幂等，受管理块不累积', () => {
     const text = s.read('AGENTS.md');
     const starts = (text.match(/managed:engineering-agent-workflow:start/g) || []).length;
     assert.equal(starts, 1, `受管理块出现了 ${starts} 次`);
+  } finally { s.cleanup(); }
+});
+
+test('--prune: 已是最新而跳过写盘的 AGENTS.md 不算遗留', () => {
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'generic').status, 0);
+    assert.equal(install(s.dir, '--platform', 'generic', '--prune').status, 0);
+    assert.ok(s.exists('AGENTS.md'), '第二次安装跳过写盘后，--prune 把没改动的契约当遗留删了');
+    assert.ok(s.exists('.agents/core/guard/evaluate.js'));
+  } finally { s.cleanup(); }
+});
+
+test('--prune: 已导入 @AGENTS.md 的 CLAUDE.md 不算遗留', () => {
+  const s = sandbox();
+  try {
+    s.write('CLAUDE.md', '@AGENTS.md\n\n# 已导入\n');
+    assert.equal(install(s.dir, '--platform', 'claude').status, 0);
+    assert.equal(install(s.dir, '--platform', 'claude', '--prune').status, 0);
+    assert.ok(s.exists('CLAUDE.md'), 'CLAUDE.md 被 prune 删了');
+    assert.ok(s.exists('.claude/hooks/guard.js'));
   } finally { s.cleanup(); }
 });
 
@@ -249,6 +279,112 @@ test('codex: hooks.json 与 shim 落位，shim 端到端可判定', () => {
   } finally { s.cleanup(); }
 });
 
+/** 每个 SKILL.md 都必须恰好在 <root>/<name>/SKILL.md：DSH 与 Claude Code 只发现一层 */
+function nestedSkills(root) {
+  const out = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name === 'SKILL.md' && path.relative(root, p).split(path.sep).length !== 2) out.push(path.relative(root, p));
+    }
+  })(root);
+  return out;
+}
+
+test('所有平台：Skills 一律扁平落位，reference/ 与 scripts/ 随行', () => {
+  const s = sandbox();
+  try {
+    for (const p of ['cursor', 'claude', 'codex', 'dsh', 'generic']) {
+      const r = install(s.dir, '--platform', p);
+      assert.equal(r.status, 0, `${p}: ${r.stderr}`);
+    }
+    for (const root of ['.agents/skills', '.claude/skills']) {
+      assert.deepEqual(nestedSkills(path.join(s.dir, root)), [], `${root} 出现嵌套布局`);
+      assert.equal(s.countSkills(root), sourceSkillCount(), `${root} 的 Skill 数必须与源一致`);
+      assert.ok(s.exists(`${root}/cpp-code-review/reference/checklist.md`), 'reference/ 必须随行');
+      assert.ok(s.exists(`${root}/debug-expert/scripts/core-triage.sh`), 'scripts/ 必须随行');
+    }
+  } finally { s.cleanup(); }
+});
+
+test('--prune: 清掉 V4 嵌套布局的遗留文件，并删除因此变空的分类目录', () => {
+  const s = sandbox();
+  try {
+    s.write('.agents/skills/review/cpp-code-review/SKILL.md', 'old');
+    s.write('.agents/skills/review/keep-me.txt', 'user file');
+    s.write('.agents/skills/debug/debug-expert/SKILL.md', 'old');
+    s.write('.agent-workflow-manifest.json', JSON.stringify({
+      version: 4,
+      platforms: { generic: { files: ['.agents/skills/review/cpp-code-review/SKILL.md', '.agents/skills/debug/debug-expert/SKILL.md'] } },
+    }));
+
+    assert.equal(install(s.dir, '--platform', 'generic', '--prune').status, 0);
+    assert.equal(s.exists('.agents/skills/review/cpp-code-review'), false, '遗留文件与其空目录应被清理');
+    assert.equal(s.exists('.agents/skills/debug'), false, '整个变空的分类目录应被清理');
+    assert.ok(s.exists('.agents/skills/review/keep-me.txt'), '非 manifest 记录的文件不得删除，所在目录也不得删除');
+    assert.ok(s.exists('.agents/skills/cpp-code-review/SKILL.md'));
+  } finally { s.cleanup(); }
+});
+
+test('dsh: 项目级与 Cursor / Codex 共用 .agents/skills，技能一层可被发现', () => {
+  const s = sandbox();
+  try {
+    const r = install(s.dir, '--platform', 'dsh');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(s.countSkills('.agents/skills'), sourceSkillCount(), 'Skill 数必须与源一致');
+
+    // DSH 只发现 <root>/<name>/SKILL.md；出现更深的层级等于装了也看不见
+    assert.deepEqual(nestedSkills(path.join(s.dir, '.agents', 'skills')), [], '技能必须是 <root>/<name>/SKILL.md 一层布局');
+    assert.equal(s.exists('.dsh/skills'), false, '不再单独落一份 .dsh/skills');
+    assert.match(s.read('AGENTS.md'), /managed:engineering-agent-workflow:start/, '项目级契约是仓库根的 AGENTS.md');
+    assert.ok(JSON.parse(s.read('.agent-workflow-manifest.json')).platforms.dsh, 'manifest 应有 dsh 分区');
+  } finally { s.cleanup(); }
+});
+
+test('dsh: 用户级契约不含任何仓库的 build/test 占位', () => {
+  const s = sandbox();
+  const home = path.join(s.dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  try {
+    const r = installUser(home, '--platform', 'dsh', '--target', 'user');
+    assert.equal(r.status, 0, r.stderr);
+
+    assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'cpp-code-review', 'SKILL.md')));
+    const contract = fs.readFileSync(path.join(home, '.dsh', 'AGENTS.md'), 'utf8');
+    assert.match(contract, /managed:engineering-agent-workflow:start/);
+    assert.doesNotMatch(contract, /TODO: 换成真实命令/, '用户级链对所有会话生效，不能混入某个仓库的构建命令');
+    assert.ok(fs.existsSync(path.join(home, '.agent-workflow-manifest.json')), '用户级 manifest 在 homedir');
+
+    // 回归：第二次 --prune 会按 manifest 判残留，没改动的契约不能被当成遗留删掉
+    assert.equal(installUser(home, '--platform', 'dsh', '--target', 'user', '--prune').status, 0);
+    assert.ok(fs.existsSync(path.join(home, '.dsh', 'AGENTS.md')), '未改动的用户级契约被 --prune 删除了');
+  } finally { s.cleanup(); }
+});
+
+test('dsh: 重复安装幂等，技能不重复也不丢', () => {
+  const s = sandbox();
+  try {
+    for (let i = 0; i < 3; i++) assert.equal(install(s.dir, '--platform', 'dsh').status, 0);
+    assert.equal(s.countSkills('.agents/skills'), sourceSkillCount());
+    const text = s.read('AGENTS.md');
+    assert.equal((text.match(/managed:engineering-agent-workflow:start/g) || []).length, 1);
+  } finally { s.cleanup(); }
+});
+
+test('dsh: 与 cursor 并存时 --prune 不跨平台删文件', () => {
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'cursor').status, 0);
+    assert.equal(install(s.dir, '--platform', 'dsh', '--prune').status, 0);
+
+    assert.ok(s.exists('.cursor/hooks/guard.js'), 'cursor 产物被跨平台 prune 删除了');
+    assert.ok(s.exists('.agents/skills/cpp-code-review/SKILL.md'), '共用的 Skills 不能被另一个平台 prune 掉');
+    const manifest = JSON.parse(s.read('.agent-workflow-manifest.json'));
+    assert.ok(manifest.platforms.cursor && manifest.platforms.dsh, '两个分区都要在');
+  } finally { s.cleanup(); }
+});
+
 test('claude: shim 放行时不输出，确认与拒绝照常', () => {
   const s = sandbox();
   try {
@@ -290,6 +426,23 @@ test('claude: settings.json 合并保留原有键，CLAUDE.md 插入导入行', 
     // Claude 用扁平目录，不保留分类层级
     assert.ok(s.exists('.claude/skills/cpp-code-review/SKILL.md'));
     assert.equal(s.countSkills('.claude/skills'), sourceSkillCount());
+  } finally { s.cleanup(); }
+});
+
+test('claude: permissions 由策略渲染，不误伤只读命令，不加宽泛的 ask', () => {
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'claude').status, 0);
+    const { deny, ask } = JSON.parse(s.read('.claude/settings.json')).permissions;
+    const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'core', 'policy', 'agent-policy.json'), 'utf8'));
+
+    assert.ok(deny.includes('Read(**/.env)'), '.env 本身要渲染');
+    assert.ok(!deny.includes('Read(**/.env.*)'), 'Claude deny 优先于 allow，.env.* 会连带拦住 .env.example，交给 hook 判定');
+    for (const g of policy.fileWrite.deny) assert.ok(deny.includes(`Edit(${g})`), `fileWrite ${g} 未渲染`);
+    assert.ok(deny.includes('Read(~/**/.ssh/**)'), '家目录下的凭据也要覆盖');
+    assert.ok(deny.includes('Bash(mkfs:*)'), 'native.claude 应渲染进 deny');
+    assert.ok(!deny.some((d) => /git config/.test(d)), '前缀规则会把 git config --global --get 也拦掉');
+    assert.equal(ask, undefined, 'ask 交给 hook 按策略精确判定');
   } finally { s.cleanup(); }
 });
 
@@ -336,10 +489,12 @@ test('参数校验：平台缺失或不支持时非零退出', () => {
     assert.notEqual(install(s.dir, '--platform', 'emacs').status, 0, '不支持的平台应报错');
     assert.notEqual(spawnSync(process.execPath, [INSTALL], { encoding: 'utf8' }).status, 0, '缺 --platform 应报错');
     assert.notEqual(
-      spawnSync(process.execPath, [INSTALL, '--platform', 'codex'], { encoding: 'utf8' }).status,
+      spawnSync(process.execPath, [INSTALL, '--platform', 'generic'], { encoding: 'utf8' }).status,
       0,
-      'codex 缺 --project 应报错'
+      'generic 缺 --project 应报错'
     );
+    assert.notEqual(install(s.dir, '--platform', 'generic', '--target', 'user').status, 0, '--target 与 --project 互斥');
+    assert.notEqual(installUser(s.dir, '--platform', 'cursor', '--target', 'project').status, 0, '--target 只接受 user');
     assert.notEqual(
       install(path.join(s.dir, 'not-exist'), '--platform', 'generic').status,
       0,
@@ -360,4 +515,76 @@ test('--migrate 在项目级安装时不误删用户目录内容', () => {
     const after = fs.existsSync(home) ? fs.readdirSync(home).length : -1;
     assert.equal(after, before, '项目级 --migrate 不得改动用户级目录');
   } finally { s.cleanup(); }
+});
+
+const repoBlock = () => require('./lib/render').managedBlock();
+
+test('契约单一来源：项目级 AGENTS.md 的受管理块与仓库 AGENTS.md 一致', () => {
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'generic').status, 0);
+    assert.ok(s.read('AGENTS.md').includes(repoBlock()), '分发的不是仓库 AGENTS.md 的正文');
+  } finally { s.cleanup(); }
+});
+
+test('cursor 用户级：契约以规则落位，正文来自仓库且无占位符残留', () => {
+  const s = sandbox();
+  try {
+    assert.equal(installUser(s.dir, '--platform', 'cursor', '--target', 'user').status, 0);
+    const rule = s.read('.cursor/rules/engineering.mdc');
+    assert.match(rule, /^---[\s\S]*alwaysApply: true/);
+    assert.ok(rule.includes(repoBlock()));
+    assert.doesNotMatch(rule, /\{\{\w+\}\}/);
+  } finally { s.cleanup(); }
+});
+
+test('claude 用户级：契约合并进 ~/.claude/CLAUDE.md，保留个人记忆，--prune 不删', () => {
+  const s = sandbox();
+  try {
+    s.write('.claude/CLAUDE.md', '# 个人记忆\n\n偏好 tabs。\n');
+    assert.equal(installUser(s.dir, '--platform', 'claude', '--target', 'user').status, 0);
+    assert.equal(installUser(s.dir, '--platform', 'claude', '--target', 'user', '--prune').status, 0);
+    const text = s.read('.claude/CLAUDE.md');
+    assert.match(text, /偏好 tabs/);
+    assert.ok(text.includes(repoBlock()));
+    assert.equal((text.match(/managed:engineering-agent-workflow:start/g) || []).length, 1);
+  } finally { s.cleanup(); }
+});
+
+test('claude: 重装清理旧版本写入的 permissions，保留用户自己的条目', () => {
+  const s = sandbox();
+  try {
+    s.write('.claude/settings.json', JSON.stringify({
+      permissions: { ask: ['Bash(curl:*)', 'Bash(my-tool:*)'], deny: ['Read(**/.env.*)', 'Read(secret/**)'] },
+    }));
+    assert.equal(install(s.dir, '--platform', 'claude').status, 0);
+    const { ask, deny } = JSON.parse(s.read('.claude/settings.json')).permissions;
+    assert.deepEqual(ask, ['Bash(my-tool:*)']);
+    assert.ok(deny.includes('Read(secret/**)'), '用户自己的 deny 被删了');
+    assert.ok(!deny.includes('Read(**/.env.*)'), '已不再渲染的旧条目应清理');
+  } finally { s.cleanup(); }
+});
+
+test('codex 用户级：契约写 ~/.codex/AGENTS.md，Skills 落 ~/.agents/skills，不装门禁', () => {
+  const s = sandbox();
+  try {
+    assert.equal(installUser(s.dir, '--platform', 'codex', '--target', 'user').status, 0);
+    assert.ok(s.read('.codex/AGENTS.md').includes(repoBlock()));
+    assert.equal(s.countSkills('.agents/skills'), sourceSkillCount());
+    assert.ok(!s.exists('.codex/hooks.json') && !s.exists('.agents/core'), 'hooks.json 依赖 git rev-parse，不能装在用户级');
+  } finally { s.cleanup(); }
+});
+
+test('platforms.json 的 guard 字段与项目级实际落盘一致', () => {
+  const specs = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'platforms.json'), 'utf8'));
+  for (const [name, spec] of Object.entries(specs)) {
+    if (name.startsWith('_')) continue;
+    const s = sandbox();
+    try {
+      assert.equal(install(s.dir, '--platform', name).status, 0);
+      const shims = ['.cursor/hooks/guard.js', '.claude/hooks/guard.js', '.agents/hooks/guard.js', '.codex/hooks/guard.js']
+        .filter((p) => s.exists(p));
+      assert.equal(shims.length > 0, Boolean(spec.guard), `${name}: guard=${spec.guard} 但落盘了 ${shims.join(', ') || '无'}`);
+    } finally { s.cleanup(); }
+  }
 });

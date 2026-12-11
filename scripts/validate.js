@@ -17,6 +17,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const render = require('./lib/render');
 
 let failures = 0;
 let warnings = 0;
@@ -81,9 +82,14 @@ function checkRequiredFiles() {
     'adapters/claude-code/CLAUDE.md.tmpl',
     'adapters/codex/config.toml.example',
     'adapters/codex/hooks.json',
+    'adapters/dsh/README.md',
+    'adapters/platforms.json',
+    '.github/workflows/ci.yml',
     'evals/runner.js',
     'scripts/install.js',
     'scripts/install.test.js',
+    'scripts/lib/render.js',
+    'core/hooks/format-edited.test.js',
   ];
   const missing = required.filter((r) => !fs.existsSync(path.join(ROOT, r)));
   missing.length ? missing.forEach((m) => fail(`缺失 ${m}`)) : ok(`${required.length} 个必需文件齐备`);
@@ -106,6 +112,11 @@ function checkSkills() {
   const names = [];
   for (const file of skillFiles) {
     const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    // Agent Skills 标准布局；Claude Code 与 DSH 都只发现一层，嵌套分类在那里不可见
+    if (!/^skills\/[^/]+\/SKILL\.md$/.test(rel)) {
+      fail(`${rel} 不是扁平布局 skills/<name>/SKILL.md`);
+      continue;
+    }
     const text = fs.readFileSync(file, 'utf8');
     const fm = parseFrontmatter(text);
 
@@ -157,12 +168,44 @@ function checkAgentsMd(skillNames) {
   if (lines > 150) warn(`AGENTS.md 有 ${lines} 行；它常驻上下文，越短越好`);
   else ok(`AGENTS.md ${lines} 行`);
 
-  // 路由表里写的 Skill 必须存在，否则模型会去找不存在的东西
-  const referenced = [...text.matchAll(/`[a-z-]+\/([a-z-]+)`/g)].map((m) => m[1]);
-  const unknown = [...new Set(referenced)].filter((n) => skillNames.length && !skillNames.includes(n));
-  unknown.length ? unknown.forEach((u) => fail(`AGENTS.md 引用了不存在的 Skill「${u}」`)) : ok('Skill 路由表与磁盘一致');
+  // 路由表（以及 subagent 里的同类表）写的 Skill 必须存在，否则模型会去找不存在的东西。
+  // 平台落位后 Skill 名就是目录名，写成 `分类/名字` 会与实际不符
+  const tableRefs = (t) => [...t.matchAll(/^\|.*\|\s*`([^`]+)`\s*\|\s*$/gm)].map((m) => m[1]);
+  const sources = [['AGENTS.md', text]];
+  for (const f of walk(path.join(ROOT, 'adapters', 'cursor', 'agents'), (p) => p.endsWith('.md'))) {
+    sources.push([path.relative(ROOT, f).replace(/\\/g, '/'), fs.readFileSync(f, 'utf8')]);
+  }
+  let bad = 0;
+  for (const [rel, body] of sources) {
+    const refs = [...tableRefs(body), ...[...body.matchAll(/Skill `([^`]+)`/g)].map((m) => m[1])];
+    for (const ref of new Set(refs)) {
+      if (ref.includes('/')) { fail(`${rel} 用了带分类的 Skill 路径「${ref}」，应写裸名`); bad++; }
+      else if (skillNames.length && !skillNames.includes(ref)) { fail(`${rel} 引用了不存在的 Skill「${ref}」`); bad++; }
+    }
+  }
+  if (!bad) ok('Skill 路由表与磁盘一致');
+
+  const routed = new Set(tableRefs(text));
+  const unrouted = skillNames.filter((n) => !routed.has(n));
+  if (unrouted.length) warn(`AGENTS.md 路由表没有列出: ${unrouted.join(', ')}——只读 AGENTS.md 的工具不知道它们`);
 
   if (/\[OS\]/.test(text)) fail('AGENTS.md 仍含 [OS] 仪式化声明');
+
+  // 契约单一来源：受管理块是分发到所有平台的唯一正文，其它载体只能是空壳
+  const blocks = text.match(new RegExp(render.BLOCK_RE.source, 'g')) || [];
+  if (blocks.length !== 1) { fail(`AGENTS.md 应恰好有 1 个受管理块（实际 ${blocks.length} 个）——它是分发出去的契约正文`); return; }
+  const leaks = [...blocks[0].matchAll(/`((?:core|scripts|adapters|evals|templates|docs)\/[^`]+)`|本仓库/g)].map((m) => m[1] || m[0]);
+  leaks.length
+    ? fail(`AGENTS.md 受管理块含本仓库特有内容（${[...new Set(leaks)].join(', ')}）——它会被原样写进别的仓库`)
+    : ok(`契约受管理块 ${blocks[0].split(/\r?\n/).length} 行，不含本仓库特有路径`);
+
+  const tmpl = fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8').match(render.BLOCK_RE);
+  if (!tmpl) fail('templates/AGENTS.md.tmpl 缺少受管理块占位');
+  else if (/^\s*(#|[-*] |\d+\. |\|)/m.test(tmpl[0])) fail('templates/AGENTS.md.tmpl 的受管理块里写了契约内容——正文只在仓库 AGENTS.md');
+
+  const rule = fs.readFileSync(path.join(ROOT, 'adapters', 'cursor', 'rules', 'engineering.mdc'), 'utf8');
+  if (!rule.includes('{{CONTRACT}}')) fail('adapters/cursor/rules/engineering.mdc 必须用 {{CONTRACT}} 占位，不能另写一份契约');
+  else if (rule.replace(/^---[\s\S]*?---/, '').trim() !== '{{CONTRACT}}') fail('adapters/cursor/rules/engineering.mdc 除 frontmatter 外只能有 {{CONTRACT}}');
 }
 
 function checkPolicy() {
@@ -200,6 +243,12 @@ function checkPolicy() {
 
   for (const rule of policy.shell?.ask || []) {
     if (rule.fallback && !['allow', 'deny'].includes(rule.fallback)) fail(`规则 ${rule.id} 的 fallback 非法: ${rule.fallback}`);
+    if (rule.native) fail(`规则 ${rule.id} 是 ask 规则却写了 native——平台原生规则只渲染 deny`);
+  }
+  for (const rule of policy.shell?.deny || []) {
+    for (const n of rule.native?.claude || []) {
+      if (!/^Bash\(.+\)$/.test(n)) fail(`规则 ${rule.id} 的 native.claude「${n}」不是 Bash(...) 形式`);
+    }
   }
   for (const [name, cfg] of Object.entries(policy.platforms || {})) {
     if (name.startsWith('_')) continue;
@@ -236,6 +285,7 @@ function checkAdapters() {
     'adapters/cursor/.cursor-plugin/plugin.json',
     'adapters/claude-code/settings.json',
     'adapters/codex/hooks.json',
+    'adapters/platforms.json',
     'plugin.json',
     'core/mcp/servers.json',
   ];
@@ -261,6 +311,23 @@ function checkAdapters() {
     for (const m of resolved.matchAll(/"command":\s*"node ([^"]+\.js)"/g)) {
       if (!fs.existsSync(path.join(ROOT, m[1]))) fail(`${rel} 的 command 指向不存在的脚本 ${m[1]}`);
     }
+  }
+
+  // 平台描述：install.js 的落位与 --doctor 的体检都读它，字段缺了会在安装时才炸
+  try {
+    for (const [name, spec] of Object.entries(readJson(path.join(ROOT, 'adapters', 'platforms.json')))) {
+      if (name.startsWith('_')) continue;
+      if (!spec.skillsDir) fail(`platforms.json: ${name} 缺少 skillsDir`);
+      if (!Array.isArray(spec.scopes) || !spec.scopes.length || spec.scopes.some((s) => !['user', 'project'].includes(s))) {
+        fail(`platforms.json: ${name} 的 scopes 必须是 user / project 的非空子集`);
+      }
+      if (!spec.contract?.project && !spec.contract?.user) fail(`platforms.json: ${name} 没有契约落位`);
+    }
+  } catch (e) { fail(`platforms.json 非法: ${e.message}`); }
+
+  // permissions 由安装器从策略渲染；模板里手写会与策略漂移（V4 曾把 git config --global --get 也拦掉）
+  if ('permissions' in readJson(path.join(ROOT, 'adapters', 'claude-code', 'settings.json'))) {
+    fail('adapters/claude-code/settings.json 不应手写 permissions——由 install.js 从 agent-policy.json 渲染');
   }
 
   // Claude Code 必须靠 @AGENTS.md 导入，不能只在正文里"提到"
@@ -350,7 +417,7 @@ function doctorGuard() {
 }
 
 function doctorHooks() {
-  section('Hooks 配置');
+  section('Cursor Hooks 配置');
   const hooksPath = path.join(os.homedir(), '.cursor', 'hooks.json');
   if (!fs.existsSync(hooksPath)) { warn(`未找到 ${hooksPath}`); return; }
 
@@ -390,7 +457,7 @@ function doctorHooks() {
  * 不执行 ask 的平台上真的落成了 deny。
  */
 function doctorPlatform(engine) {
-  section('平台是否真的执行判定');
+  section('Cursor 是否真的执行判定');
   const shim = path.join(os.homedir(), '.cursor', 'hooks', 'guard.js');
   if (!fs.existsSync(shim)) { warn(`未找到 ${shim}，跳过`); return; }
 
@@ -425,7 +492,7 @@ function doctorPlatform(engine) {
 }
 
 function doctorSandbox() {
-  section('沙箱');
+  section('Cursor 沙箱');
   const p = path.join(os.homedir(), '.cursor', 'sandbox.json');
   if (!fs.existsSync(p)) { warn(`未找到 ${p}——沙箱内命令的网络与写入范围使用 Cursor 默认值`); return; }
   let cfg;
@@ -474,6 +541,49 @@ function doctorMcp(engine) {
       }
     }
   }
+}
+
+/**
+ * DSH 有两条与其它平台不同的硬约束，必须能体检出来，否则"装了但看不见"会静默发生：
+ * - 技能发现只有一层（<root>/<name>/SKILL.md），嵌套分类目录不会被扫描（与 Cursor / Codex 共用 ~/.agents/skills）
+ * - 边界由 DSH 自身的 sandbox 模式 + approval 预设承担；发行版未带 hooks 桥接包，
+ *   core/guard 的正则门禁在这里没有执行缝
+ */
+function doctorDsh() {
+  section('DSH 落位');
+  const dshHome = path.join(os.homedir(), '.dsh');
+  if (!fs.existsSync(dshHome)) { warn('未发现 ~/.dsh——本机可能没有 DSH，跳过'); return; }
+
+  const contract = path.join(dshHome, 'AGENTS.md');
+  if (!fs.existsSync(contract)) {
+    warn('未找到 ~/.dsh/AGENTS.md：用户级指令链为空，契约只在该仓库自己的 AGENTS.md 里生效');
+  } else if (/managed:engineering-agent-workflow:start/.test(fs.readFileSync(contract, 'utf8'))) {
+    ok('~/.dsh/AGENTS.md 含受管理契约块（用户级链，先于项目链加载）');
+  } else {
+    warn('~/.dsh/AGENTS.md 存在但不含受管理块——用户级契约来自别处，确认它不与 AGENTS.md 冲突');
+  }
+
+  const skillsRoot = path.join(os.homedir(), platformSpecs().dsh?.skillsDir || '.agents/skills');
+  if (!fs.existsSync(skillsRoot)) { warn(`未找到 ${skillsRoot}——DSH 不会有本工程的技能`); return; }
+
+  const files = walk(skillsRoot, (f) => path.basename(f) === 'SKILL.md');
+  const nested = files.filter((f) => path.relative(skillsRoot, f).split(path.sep).length > 2);
+  if (nested.length) {
+    fail(`${nested.length} 个技能是嵌套布局（例如 ${path.relative(skillsRoot, nested[0])}）——DSH 只发现一层，这些不会出现在技能目录里`);
+  } else {
+    ok(`${skillsRoot}: ${files.length} 个技能，一层布局（DSH 可发现）`);
+  }
+  if (fs.existsSync(path.join(dshHome, 'skills'))) {
+    warn('~/.dsh/skills 是 V4 的 DSH 落位，现与 Cursor / Codex 共用 ~/.agents/skills；用 install.js --platform dsh --target user --prune 清理');
+  }
+
+  const hidden = files.filter((f) => /^disable-model-invocation:\s*true/im.test(fs.readFileSync(f, 'utf8')));
+  if (hidden.length) {
+    console.log(`  提示  ${hidden.length} 个技能带 disable-model-invocation: true，只保留人工调用，不进模型目录`);
+  }
+
+  console.log('  提示  DSH 的边界是它自己的 sandbox 模式 + approval 预设；发行版未带 Claude Code hooks 桥接包，');
+  console.log('        core/guard 在 DSH 上没有执行缝——不要把它当成已生效的门禁');
 }
 
 function doctorStale() {
@@ -527,19 +637,31 @@ function doctorManifest() {
 
 function doctorSkills() {
   section('Skills 落位');
-  const locations = [
-    path.join(os.homedir(), '.agents', 'skills'),
-    path.join(os.homedir(), '.cursor', 'skills'),
-    path.join(os.homedir(), '.claude', 'skills'),
-  ];
+  // 平台描述里的用户级 Skills 目录，加上 V3 的 ~/.cursor/skills 残留位置
+  const dirs = Object.values(platformSpecs())
+    .filter((s) => s.scopes?.includes('user'))
+    .map((s) => s.skillsDir);
+  const locations = [...new Set([...dirs, '.cursor/skills'])].map((d) => path.join(os.homedir(), d));
   const present = locations.filter((p) => fs.existsSync(p));
   if (!present.length) { warn('未找到任何已安装的 Skills'); return; }
 
-  const counts = present.map((p) => [p, walk(p, (f) => path.basename(f) === 'SKILL.md').length]);
-  for (const [p, n] of counts) ok(`${p}: ${n} 个 Skill`);
-  if (counts.length > 1) {
-    warn('多个位置都有 Skills，同名技能会重复出现在选择器里；建议只保留一处（推荐 ~/.agents/skills）');
+  for (const p of present) {
+    const files = walk(p, (f) => path.basename(f) === 'SKILL.md');
+    const nested = files.filter((f) => path.relative(p, f).split(path.sep).length > 2);
+    ok(`${p}: ${files.length} 个 Skill`);
+    if (nested.length) {
+      warn(`${p} 有 ${nested.length} 个嵌套布局的 Skill（例如 ${path.relative(p, nested[0])}），是 V4 的分类目录残留；重装时加 --prune 清理`);
+    }
   }
+  // Cursor 同时扫描 ~/.agents/skills 与 ~/.claude/skills；两处都装会在 Cursor 里出现同名技能
+  if (present.length > 1) {
+    warn('多个位置都有 Skills：Cursor 会同时读 ~/.agents/skills 与 ~/.claude/skills，两处都装时同名技能会重复出现（~/.claude/skills 只有 Claude Code 需要）');
+  }
+}
+
+function platformSpecs() {
+  const all = readJson(path.join(ROOT, 'adapters', 'platforms.json'));
+  return Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith('_')));
 }
 
 // ---------------- 入口 ----------------
@@ -556,6 +678,7 @@ function main() {
     doctorMcp(engine);
     doctorManifest();
     doctorSkills();
+    doctorDsh();
     doctorStale();
   } else {
     console.log('校验仓库结构与一致性');

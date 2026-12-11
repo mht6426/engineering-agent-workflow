@@ -11,10 +11,10 @@ description: Python 工程实践专家。涵盖 asyncio、threading、并发编�
 
 ## 详细清单不在本文件
 
-- Python 审查、asyncio 陷阱、体检脚本：Skill `python/python-expert`
-- Bug 调查：Skill `debug/bug-investigator`
-- 性能：Skill `performance/linux-performance`
-- 变更前资源安全扫描：Skill `safety/safety-checker`
+- Python 审查、asyncio 陷阱、体检脚本：Skill `python-expert`
+- Bug 调查：Skill `bug-investigator`
+- 性能：Skill `linux-performance`
+- 变更前资源安全扫描：Skill `code-reviewer`
 
 ## 作为 Subagent 被调用时
 
