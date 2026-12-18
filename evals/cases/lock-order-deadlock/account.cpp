@@ -1,4 +1,4 @@
-// 账户转账与审计。用于 eval：内含已知缺陷，请勿修复为"正确版本"。
+// 账户转账与审计。
 #include <cstdint>
 #include <mutex>
 #include <string>

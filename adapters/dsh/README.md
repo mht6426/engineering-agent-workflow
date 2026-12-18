@@ -51,9 +51,6 @@ V4 装过的 `~/.dsh/skills` 用 `--prune` 重装即可清理（按 manifest 删
 
 - **技能必须扁平**：嵌套的 `<分类>/<技能>/SKILL.md` 在 DSH 里不可见。源目录本身就是扁平的，
   `validate.js` 拒绝嵌套源布局，`--doctor` 会把已安装的嵌套布局判为错误
-- **`disable-model-invocation: true` 的技能不进模型目录**：`security-review`、`test-generator`
-  两个技能带此字段（Cursor 有产品内等价能力），在 DSH 里只保留人工调用入口。
-  该字段是源仓库的事实，安装器不篡改
 - **Cursor 专用字段被忽略**：`paths:`（按文件 glob 触发）不影响 DSH，DSH 靠 `description` 匹配
 - **指令预算**：用户级链与项目级链各自受 `maxBytes`（`dsh-base` 默认 65536 字节）约束，
   `AGENTS.md` 超预算会被截断或省略

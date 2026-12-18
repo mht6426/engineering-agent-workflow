@@ -22,7 +22,7 @@ node scripts/validate.js --doctor
 | `hooks/hooks.json` | `~/.cursor/hooks.json` | `<repo>/.cursor/hooks.json` | 事件注册 |
 | `core/policy` 的 `sandbox` 段 | `~/.cursor/sandbox.json` | `<repo>/.cursor/sandbox.json` | 沙箱写入范围与网络白名单（与已有文件合并）|
 | `rules/engineering.mdc` | `~/.cursor/rules/` | — | 唯一 alwaysApply 规则；安装时用仓库 `AGENTS.md` 受管理块填充 `{{CONTRACT}}` |
-| `agents/*.md` | `~/.cursor/agents/` | — | Subagent（薄壳，清单在 Skill 里）|
+| `subagents/*.md`（仓库根） | `~/.cursor/agents/` | `<repo>/.cursor/agents/` | `reviewer` / `verifier`；渲染时去掉 Cursor 不认识的 `tools:` |
 | `skills/` | `~/.agents/skills/` | `<repo>/.agents/skills/` | 与 Codex 共用同一份 |
 
 **路径基准**：用户级 hooks 的相对路径以 `~/.cursor/` 为基准（`./hooks/x.js`），
@@ -34,7 +34,7 @@ Skills 放 `.agents/skills` 而不是 `.cursor/skills`：Cursor 与 Codex 都读
 
 | 事件 | 脚本 | failClosed | 作用 |
 |------|------|-----------|------|
-| `sessionStart` | `session-start.js` | — | 两行提醒 + **门禁自检**（真跑一条必拒命令）|
+| `sessionStart` | `session-start.js` | — | **门禁自检**（真跑一条必拒命令）；只在失效时注入一行警告，正常时不占上下文 |
 | `beforeShellExecution` | `guard.js` | true | 不可逆操作拒绝；需确认的操作按策略 `fallback` 改判（见下）|
 | `preToolUse`（`Write\|Delete\|StrReplace…`）| `guard.js` | true | agent 不得改写门禁配置、`~/.ssh`、shell 启动脚本 |
 | `beforeMCPExecution` | `guard.js` | true | 默认拒绝未知 server / 非只读工具 |
@@ -75,12 +75,14 @@ Cursor 修复后，从 `platforms.cursor.askUnenforced` 删掉 `shell` 即可恢
 
 ## Subagent
 
-- `C/C++ Linux 系统开发专家`
-- `Python 工程实践专家`
-- 通用探索用内置 `explore`
+| 名称 | 何时用 | 为什么要独立上下文 |
+|------|--------|-------------------|
+| `reviewer` | 非平凡改动后、宣布完成前 | 作者自审有确认偏差；审查者只看需求、代码与工具输出 |
+| `verifier` | 声称"已修复"之前 | 独立跑构建 / 测试 / 复现，冗长输出不污染主上下文 |
+| 内置 `explore` | 大范围找代码 | 只回传结论 |
 
-名称必须与 `agents/*.md` 的 `name:` 完全一致。这些文件只有角色定位与 subagent 特有要求
-（结论必须带文件:行，因为主 agent 看不到子 agent 读过的内容），审查清单一律在 Skill 里。
+V5 的"C/C++ 专家""Python 专家"人设 Subagent 已退役：领域知识由 Skill 按需加载，
+人设只会和主 agent 重复。重装时加 `--prune` 清理，`--doctor` 会提示残留。
 
 简历/面试类 Subagent 在 `extras/`，不随本适配层安装。
 

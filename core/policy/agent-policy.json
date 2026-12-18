@@ -38,6 +38,12 @@
         "message": "禁止递归删除系统目录"
       },
       {
+        "id": "find-delete-critical",
+        "pattern": "\\bfind\\s+(?:-[HLP]\\s+)*['\"]?(?:/|~|\\$\\{?HOME\\}?|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys)|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root)/\\S*?)['\"/]*(?=\\s|$)",
+        "and": ["\\s-delete\\b|-exec\\s+rm\\b"],
+        "message": "禁止从根目录 / 家目录 / 系统目录起批量 find 删除"
+      },
+      {
         "id": "recursive-perm-change-root",
         "pattern": "\\b(chmod|chown|chgrp)\\b",
         "and": ["(?:^|\\s)-[a-zA-Z]*R", "(?:\\s|=)['\"]?/['\"]?(?=\\s|$)"],
@@ -104,14 +110,20 @@
       {
         "id": "find-delete",
         "pattern": "\\bfind\\b[^\\n]*\\s-delete\\b|\\bfind\\b[^\\n]*-exec\\s+rm\\b",
-        "message": "find -delete 会批量删除匹配项，请先用 -print 确认范围"
+        "message": "find -delete 会批量删除匹配项，请先用 -print 确认范围",
+        "fallback": "allow"
       },
       { "id": "git-reset-hard", "pattern": "\\bgit\\s+reset\\s+--hard\\b", "message": "git reset --hard 丢弃未提交更改" },
       { "id": "git-clean-force", "pattern": "\\bgit\\s+clean\\s+-[a-zA-Z]*f", "message": "git clean -fd 删除未跟踪文件" },
       { "id": "git-checkout-discard", "pattern": "\\bgit\\s+(checkout|restore)\\s+(--\\s+\\.|\\.)\\s*$", "message": "将丢弃工作区改动" },
       { "id": "git-branch-delete-force", "pattern": "\\bgit\\s+branch\\s+-D\\b", "message": "强制删除分支可能丢失未合并提交" },
       { "id": "sudo", "pattern": "\\bsudo\\b", "message": "提权操作请人工确认" },
-      { "id": "data-upload", "pattern": "\\bcurl\\b[^\\n]*(-d|--data|--data-binary|--upload-file|-F\\s)|\\bwget\\b[^\\n]*--post-(file|data)", "message": "向外部发送数据可能泄露源码或密钥" },
+      {
+        "id": "data-upload",
+        "pattern": "\\bcurl\\b[^\\n]*(-d|--data|--data-binary|--upload-file|-F\\s)|\\bwget\\b[^\\n]*--post-(file|data)",
+        "unless": ["^(?=.*(?:^|[\\s'\"=]|://)(?:localhost|127(?:\\.\\d{1,3}){3}|\\[::1\\]|0\\.0\\.0\\.0)(?::\\d+)?(?:[/?#\\s'\"]|$))(?!.*://(?!(?:localhost|127(?:\\.\\d{1,3}){3}|\\[::1\\]|0\\.0\\.0\\.0)(?::\\d+)?(?:[/?#\\s'\"]|$)))(?!.*(?:^|[\\s'\"=])(?:[a-z0-9-]+\\.)+[a-z]{2,}(?::\\d+)?(?=[/?#\\s'\"]|$))"],
+        "message": "向外部发送数据可能泄露源码或密钥（只发往本机回环地址的请求不受限）"
+      },
       { "id": "chmod-777", "pattern": "\\bchmod\\s+(-R\\s+)?0?777\\b", "message": "777 权限存在安全风险", "fallback": "allow" },
       { "id": "dd-any", "pattern": "\\bdd\\s+if=", "message": "dd 覆写具有破坏性" },
       { "id": "docker-privileged", "pattern": "\\bdocker\\s+run\\b[^\\n]*--privileged", "message": "特权容器可突破隔离" },
@@ -120,7 +132,7 @@
     ]
   },
   "platforms": {
-    "_comment": "平台不执行 ask 的事件上，ask 按规则的 fallback（缺省用 askFallback）落地；未列出的事件照常 ask。evidence 记录判断依据，平台修复后删掉对应事件即可。",
+    "_comment": "平台不执行 ask 的事件上，ask 按规则的 fallback（缺省用 askFallback）落地；未列出的事件照常 ask。evidence 记录判断依据，平台修复后删掉对应事件即可。fallback: allow 只给两类规则：卫生类（chmod-777、全局安装），以及沙箱已兜底的（find-delete：Cursor / Codex 沙箱把写入限制在工作区）。丢失未提交改动、提权、外发数据沙箱兜不住，保持 deny。",
     "cursor": {
       "askUnenforced": ["shell"],
       "askFallback": "deny",

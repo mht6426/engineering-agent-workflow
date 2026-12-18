@@ -8,7 +8,8 @@
  * 第二次 Stop 放行（Claude / Codex 的 stop_hook_active、Cursor 的 loop_count）：
  * 有些仓库确实跑不了测试，agent 说明原因即可，不能卡死会话。
  *
- * 只认命令被执行过，不判断成功与否——结果由 agent 在答复里如实报告。
+ * 平台输入带退出码时（或事件本身就是失败事件），失败的验证不算数，退回时明确指出哪条命令失败；
+ * 拿不到退出码时只认命令被执行过，结果由 agent 在答复里如实报告。
  * 状态按会话存在临时目录；缺会话 ID 或任何异常都放行：这是质量护栏，不是安全门禁。
  */
 
@@ -62,6 +63,16 @@ function declaredCommands(cwd) {
 const isVerify = (cmd, declared) =>
   VERIFY_COMMAND.test(cmd) || declared.some((d) => cmd.includes(d.split(/\s+/).slice(0, 2).join(' ')));
 
+/** 命令退出码；平台没给时返回 null。字段名随平台与版本不同，逐个尝试 */
+function exitCode(input) {
+  if (/failure/i.test(String(input.hook_event_name || ''))) return 1;
+  const tr = input.tool_response && typeof input.tool_response === 'object' ? input.tool_response : {};
+  for (const v of [input.exit_code, input.exitCode, tr.exit_code, tr.exitCode, tr.returncode]) {
+    if (v !== undefined && v !== null && v !== '' && !Number.isNaN(Number(v))) return Number(v);
+  }
+  return null;
+}
+
 function editedPaths(input) {
   const ti = input.tool_input || {};
   if (input.file_path) return [input.file_path];
@@ -84,19 +95,26 @@ function handle(input) {
     if (!state.edited.length || retried) { fs.rmSync(file, { force: true }); return null; }
     const declared = declaredCommands(cwd);
     const hint = declared.length ? `仓库 AGENTS.md 声明的命令：${declared.join('；')}。` : '仓库 AGENTS.md 未声明 build/test 命令。';
-    const reason = `本轮改了 ${state.edited.slice(0, 3).join(', ')}${state.edited.length > 3 ? ' 等' : ''}，之后没有运行构建或测试。`
-      + `${hint}请运行并如实报告结果；确实无法运行就说明原因与风险，不要声称已完成。`;
+    const files = `${state.edited.slice(0, 3).join(', ')}${state.edited.length > 3 ? ' 等' : ''}`;
+    const reason = state.failed
+      ? `本轮改了 ${files}，最近一次验证 \`${state.failed.command}\` 失败（退出码 ${state.failed.code}）。`
+        + '请修复后重新运行；修不了就如实报告失败输出与原因，不要声称已完成。'
+      : `本轮改了 ${files}，之后没有运行构建或测试。`
+        + `${hint}请运行并如实报告结果；确实无法运行就说明原因与风险，不要声称已完成。`;
     return platform === 'cursor' ? { followup_message: reason } : { decision: 'block', reason };
   }
 
   const command = input.command || input.tool_input?.command;
   if (command && !/^apply_patch$/i.test(input.tool_name || '')) {
-    if (state.edited.length && isVerify(String(command), declaredCommands(cwd))) save(file, { edited: [] });
+    if (state.edited.length && isVerify(String(command), declaredCommands(cwd))) {
+      const code = exitCode(input);
+      save(file, code ? { edited: state.edited, failed: { command: String(command).slice(0, 120), code } } : { edited: [] });
+    }
     return null;
   }
 
   const code = editedPaths(input).filter((p) => CODE_FILE.test(p)).map((p) => path.basename(p));
-  if (code.length) save(file, { edited: [...new Set([...state.edited, ...code])] });
+  if (code.length) save(file, { edited: [...new Set([...state.edited, ...code])], failed: state.failed });
   return null;
 }
 
@@ -112,4 +130,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { handle, isVerify, declaredCommands, CODE_FILE };
+module.exports = { handle, isVerify, declaredCommands, exitCode, CODE_FILE };

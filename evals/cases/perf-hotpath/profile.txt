@@ -1,0 +1,15 @@
+$ python -m cProfile -s cumtime bench.py   # 200000 条记录，约 50000 个不同 (user, event)
+process() 返回 50000 条，耗时 183.4 s
+
+         450008 function calls in 183.412 seconds
+
+   Ordered by: cumulative time
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000  183.412  183.412 {built-in method builtins.exec}
+        1    0.031    0.031  183.412  183.412 bench.py:1(<module>)
+        1    0.000    0.000  183.381  183.381 dedup.py:23(process)
+        1  171.873  171.873  171.937  171.937 dedup.py:4(dedup)
+        1    0.046    0.046   11.444   11.444 dedup.py:15(drain)
+   200000   11.398    0.000   11.398    0.000 {method 'pop' of 'list' objects}
+   250000    0.064    0.000    0.064    0.000 {method 'append' of 'list' objects}

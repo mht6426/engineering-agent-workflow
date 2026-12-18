@@ -91,6 +91,20 @@ test('codex: apply_patch 的目标文件计入，Stop 按 decision 协议退回'
   } finally { s.cleanup(); }
 });
 
+test('带退出码时失败的验证不算数，退回原因指出失败的命令；之后通过则放行', () => {
+  const s = session('claude');
+  try {
+    s.send({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/conn.c' } });
+    s.send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'make test' }, tool_response: { exit_code: 2 } });
+    const first = s.send({ hook_event_name: 'Stop', stop_hook_active: false });
+    assert.equal(first.decision, 'block');
+    assert.match(first.reason, /make test.*失败（退出码 2）/);
+
+    s.send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'make test' }, tool_response: { exit_code: 0 } });
+    assert.equal(s.send({ hook_event_name: 'Stop' }), null);
+  } finally { s.cleanup(); }
+});
+
 test('缺会话 ID 或输入非法时放行', () => {
   for (const input of ['{"hook_event_name":"Stop"}', 'not json']) {
     const r = spawnSync(process.execPath, [GATE, '--platform', 'claude'], { input, encoding: 'utf8' });

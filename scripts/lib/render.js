@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { globToRegExp } = require('../../core/guard/evaluate.js');
-const { detectCommands, commandBlock } = require('./detect');
+const { detectCommands, commandBlock, stackBlock } = require('./detect');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const BLOCK_START = '<!-- managed:engineering-agent-workflow:start -->';
@@ -28,8 +28,9 @@ function managedBlock() {
 
 /** 目标仓库的新 AGENTS.md：项目事实骨架（命令按构建文件探测）+ 契约块 */
 function projectAgentsMd(projectDir) {
-  const cmds = projectDir ? detectCommands(projectDir) : { build: [], test: [], lint: [] };
+  const cmds = projectDir ? detectCommands(projectDir) : { build: [], test: [], lint: [], stack: [] };
   return fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8')
+    .replace('{{STACK}}', stackBlock(cmds.stack))
     .replace('{{BUILD}}', commandBlock(cmds.build, '换成真实的构建命令'))
     .replace('{{TEST}}', commandBlock(cmds.test, '换成真实的测试命令（ctest --output-on-failure / pytest -x）'))
     .replace('{{LINT}}', commandBlock(cmds.lint, 'clang-format / ruff check / clang-tidy'))
@@ -50,6 +51,26 @@ ${managedBlock()}
 function cursorUserRule() {
   return fs.readFileSync(path.join(ROOT, 'adapters', 'cursor', 'rules', 'engineering.mdc'), 'utf8')
     .replace('{{CONTRACT}}', managedBlock());
+}
+
+/** subagents/ 下的源文件（按文件名排序，保证安装与校验顺序稳定） */
+function listSubagents() {
+  const dir = path.join(ROOT, 'subagents');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().map((f) => path.join(dir, f));
+}
+
+/**
+ * Subagent 按平台渲染。源 frontmatter 是各平台字段的并集：
+ * Claude Code 用 tools 限定工具；Cursor 不认 tools，留着只会让人误以为它生效，所以去掉。
+ */
+const SUBAGENT_DROP = { cursor: ['tools'], claude: [] };
+function renderSubagent(text, platform) {
+  const drop = SUBAGENT_DROP[platform] || [];
+  return text.replace(/^---\r?\n([\s\S]*?)\r?\n---/, (all, body) => {
+    const kept = body.split(/\r?\n/).filter((l) => !drop.some((k) => l.startsWith(`${k}:`)));
+    return `---\n${kept.join('\n')}\n---`;
+  });
 }
 
 /** 把 policy.sandbox 渲染成 Cursor sandbox.json 的字段 */
@@ -110,6 +131,8 @@ module.exports = {
   projectAgentsMd,
   userContract,
   cursorUserRule,
+  listSubagents,
+  renderSubagent,
   cursorSandbox,
   claudePermissions,
   ownedClaudePermissions,

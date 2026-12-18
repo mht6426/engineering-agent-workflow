@@ -1,4 +1,4 @@
-/* 连接发送路径。用于 eval：内含已知缺陷，请勿修复为"正确版本"。 */
+/* 连接发送路径。 */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

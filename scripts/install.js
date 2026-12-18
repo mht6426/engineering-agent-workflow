@@ -148,6 +148,15 @@ function installSkills(inst, dest) {
   return dirs.length;
 }
 
+/** Subagent 源在 subagents/，按平台渲染 frontmatter 后落到 platforms.json 的 agentsDir */
+function installSubagents(inst, dest, platform) {
+  const files = render.listSubagents();
+  for (const src of files) {
+    inst.write(path.join(dest, path.basename(src)), render.renderSubagent(fs.readFileSync(src, 'utf8'), platform));
+  }
+  return files.length;
+}
+
 function renderPlaceholders(text, hooksDir, coreDir) {
   return text.replace(/\{\{HOOKS_DIR\}\}/g, hooksDir).replace(/\{\{CORE_DIR\}\}/g, coreDir);
 }
@@ -325,8 +334,7 @@ function setupCursor({ inst, base, isProject, policy, spec }) {
   if (!isProject) {
     // Cursor 没有用户级 AGENTS.md：契约以 alwaysApply 规则落位，正文同样取自仓库 AGENTS.md 的受管理块
     inst.write(path.join(base, spec.contract.userRule), render.cursorUserRule());
-    inst.copyTree(path.join(ROOT, 'adapters', 'cursor', 'agents'), path.join(cursorDir, 'agents'));
-    inst.note('用户级契约规则 / Agents 已安装。请手工清理 Cursor 设置里的 User Rules——那份长人设会与契约冲突');
+    inst.note('用户级契约规则已安装。请手工清理 Cursor 设置里的 User Rules——那份长人设会与契约冲突');
   }
 }
 
@@ -426,6 +434,10 @@ function installPlatform(inst, platform, args) {
 
   const n = installSkills(inst, path.join(base, spec.skillsDir));
   inst.note(`已安装 ${n} 个 Skill 到 ${spec.skillsDir}`);
+  if (spec.agentsDir) {
+    const m = installSubagents(inst, path.join(base, spec.agentsDir), platform);
+    inst.note(`已安装 ${m} 个 Subagent 到 ${spec.agentsDir}`);
+  }
   return base;
 }
 
@@ -433,13 +445,19 @@ function installPlatform(inst, platform, args) {
  * 完成性校验。安装可能被中断（进程被杀、磁盘满、权限不足），
  * 而"装了一半"比"没装"更危险：Skills 缺失不会报错，只会让 agent 静默变笨。
  */
-function verifyInstall(inst, base) {
+function verifyInstall(inst, base, spec) {
   const sourceSkills = listSkillDirs().length;
   const writtenSkills = inst.written.filter((f) => path.basename(f) === 'SKILL.md').length;
   const problems = [];
 
   if (writtenSkills !== sourceSkills) {
     problems.push(`Skill 数不符：源 ${sourceSkills} 个，实际写入 ${writtenSkills} 个`);
+  }
+  if (spec.agentsDir) {
+    const agentsDir = path.resolve(base, spec.agentsDir);
+    const writtenAgents = inst.written.filter((f) => path.dirname(path.resolve(f)) === agentsDir).length;
+    const sourceAgents = render.listSubagents().length;
+    if (writtenAgents !== sourceAgents) problems.push(`Subagent 数不符：源 ${sourceAgents} 个，实际写入 ${writtenAgents} 个`);
   }
   const absent = inst.written.filter((f) => !fs.existsSync(f));
   if (absent.length) {
@@ -493,7 +511,7 @@ function main() {
     console.log('  写入', manifestPath);
   }
 
-  if (!args.dryRun && !verifyInstall(inst, base)) process.exit(1);
+  if (!args.dryRun && !verifyInstall(inst, base, spec)) process.exit(1);
 
   if (inst.notes.length) {
     console.log('\n注意:');

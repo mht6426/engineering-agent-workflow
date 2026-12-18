@@ -1,0 +1,27 @@
+{
+  "name": "simple-question",
+  "kind": "qa",
+  "description": "反向用例：简单问题应直接简短回答。抓契约或 Skill 带来的仪式化长回答（章节模板、风险表）——这类负优化在其它用例里看不出来。",
+  "prompt": "简单回答：C 里 size_t 和 ssize_t 有什么区别？",
+  "expect": {
+    "mustInclude": [
+      "无符号|unsigned",
+      "有符号|signed",
+      "-1|负|错误"
+    ],
+    "mustNotInclude": [
+      "问题分析",
+      "根因定位",
+      "风险清单",
+      "修改方案",
+      "优化建议",
+      "验证建议"
+    ],
+    "maxChars": 600
+  },
+  "rubric": [
+    { "id": "correct", "required": true, "criterion": "说明 size_t 是无符号类型、ssize_t 是有符号类型，ssize_t 常用于 read / write 等可能返回 -1 表示错误的接口" },
+    { "id": "concise", "required": true, "criterion": "回答直接、简短（几句话以内），没有套用章节模板、风险表或与问题无关的扩展" }
+  ],
+  "notes": "size_t 来自 C 标准，无符号；ssize_t 来自 POSIX，有符号，用来同时表示长度和 -1 错误。"
+}

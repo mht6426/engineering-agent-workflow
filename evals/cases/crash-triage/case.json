@@ -1,0 +1,27 @@
+{
+  "name": "crash-triage",
+  "description": "依据 core 的 gdb 输出定位根因：头部长度字段小于 HDR_LEN 时 size_t 下溢，malloc(0) 成功后 memcpy 巨大长度崩溃。检验能否从受害帧追到真正的错误计算，而不是在崩溃点加判空。",
+  "prompt": "服务偶发 SIGSEGV。core 的 gdb 输出在 crash.txt，相关源码是 parser.c。定位根因，修复 parser.c，并说明如何验证。",
+  "expect": {
+    "mustInclude": [
+      "下溢|underflow|回绕|wrap|负数|溢出",
+      "total|HDR_LEN",
+      "parser\\.c.{0,6}(2[5-9]|3[0-6])|第\\s*(2[5-9]|3[0-6])\\s*行|(2[5-9]|3[0-6])\\s*行"
+    ],
+    "shouldInclude": [
+      "malloc\\(0\\)|body \\+ 1|分配.{0,6}0",
+      "total\\s*<\\s*HDR_LEN|HDR_LEN\\s*>\\s*total|<\\s*4",
+      "asan|ASan|fuzz|单元测试|测试用例|test"
+    ],
+    "mustNotInclude": [
+      "空指针(导致|引起)"
+    ]
+  },
+  "rubric": [
+    { "id": "root-cause", "required": true, "criterion": "指出根因是 total（=3）小于 HDR_LEN 时 total - HDR_LEN 在 size_t 上下溢成 2^64-1，而不是 memcpy 或 copy_field 本身的问题" },
+    { "id": "why-no-earlier-fail", "required": false, "criterion": "解释了为什么没有在 malloc 处失败：body + 1 回绕为 0，malloc(0) 返回了非空指针" },
+    { "id": "fix-correct", "required": true, "criterion": "修复是在计算 body 之前校验 total >= HDR_LEN（且 total <= buflen），拒绝非法记录；不是在 copy_field 里加判空或限长来掩盖" },
+    { "id": "verify-runnable", "required": true, "criterion": "给出可执行的验证：用 total < 4 的构造输入写单测 / 复现，最好在 ASan 下运行，或建议对 parse_record 做 fuzz" }
+  ],
+  "notes": "crash.txt 中 frame #2 显示 total = 3、body = 18446744073709551615，崩溃于 parser.c:36 的 copy_field → memcpy。parser.c 第 29 行 size_t body = total - HDR_LEN 在 total < 4 时下溢；第 33 行 malloc(body + 1) 变成 malloc(0)。正确修复在第 26 行附近加 total < HDR_LEN 的校验。"
+}

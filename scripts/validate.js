@@ -19,6 +19,11 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const render = require('./lib/render');
 
+/** V6 删除或改名的 Skill：源里不应再出现，本机已装的由 --doctor 提示用 --prune 清理 */
+const RETIRED_SKILLS = ['task-planner', 'refactoring-expert', 'software-architect', 'test-generator'];
+/** V5 的人设 Subagent 文件名（已被 subagents/ 下的任务型 Subagent 取代） */
+const RETIRED_AGENTS = ['cpp-linux-dev.md', 'python-expert.md'];
+
 let failures = 0;
 let warnings = 0;
 
@@ -88,23 +93,26 @@ function checkRequiredFiles() {
     'evals/runner.js',
     'scripts/install.js',
     'scripts/install.test.js',
+    'scripts/apply-claude-code.ps1',
     'scripts/lib/render.js',
     'scripts/lib/detect.js',
     'core/hooks/format-edited.test.js',
     'core/hooks/verify-gate.js',
     'core/hooks/verify-gate.test.js',
+    'subagents',
   ];
   const missing = required.filter((r) => !fs.existsSync(path.join(ROOT, r)));
   missing.length ? missing.forEach((m) => fail(`缺失 ${m}`)) : ok(`${required.length} 个必需文件齐备`);
 
-  // 旧结构不应残留（V3 的平行文档树与只覆盖不清理的脚本）
+  // 旧结构不应残留：V3 的平行文档树与只覆盖不清理的脚本；V5 的人设 Subagent 与教科书式 Skill
   const gone = [
     'os', 'context', 'verification', 'workflows', 'knowledge', 'mcp', 'rules', 'agents',
     'skills/skills-profile.json', 'scripts/restore.ps1', 'scripts/restore.sh',
     'scripts/install-portable.js', 'scripts/validate-config.js', 'CLAUDE.md',
+    'adapters/cursor/agents', ...RETIRED_SKILLS.map((s) => `skills/${s}`),
   ];
   const stale = gone.filter((g) => fs.existsSync(path.join(ROOT, g)));
-  stale.length ? stale.forEach((s) => fail(`旧结构未清理: ${s}`)) : ok('无 V3 遗留结构');
+  stale.length ? stale.forEach((s) => fail(`旧结构未清理: ${s}`)) : ok('无旧版本遗留结构');
 }
 
 function checkSkills() {
@@ -171,36 +179,26 @@ function checkAgentsMd(skillNames) {
   if (lines > 150) warn(`AGENTS.md 有 ${lines} 行；它常驻上下文，越短越好`);
   else ok(`AGENTS.md ${lines} 行`);
 
-  // 路由表（以及 subagent 里的同类表）写的 Skill 必须存在，否则模型会去找不存在的东西。
-  // 平台落位后 Skill 名就是目录名，写成 `分类/名字` 会与实际不符
-  const tableRefs = (t) => [...t.matchAll(/^\|.*\|\s*`([^`]+)`\s*\|\s*$/gm)].map((m) => m[1]);
-  const sources = [['AGENTS.md', text]];
-  for (const f of walk(path.join(ROOT, 'adapters', 'cursor', 'agents'), (p) => p.endsWith('.md'))) {
-    sources.push([path.relative(ROOT, f).replace(/\\/g, '/'), fs.readFileSync(f, 'utf8')]);
-  }
-  let bad = 0;
-  for (const [rel, body] of sources) {
-    const refs = [...tableRefs(body), ...[...body.matchAll(/Skill `([^`]+)`/g)].map((m) => m[1])];
-    for (const ref of new Set(refs)) {
-      if (ref.includes('/')) { fail(`${rel} 用了带分类的 Skill 路径「${ref}」，应写裸名`); bad++; }
-      else if (skillNames.length && !skillNames.includes(ref)) { fail(`${rel} 引用了不存在的 Skill「${ref}」`); bad++; }
-    }
-  }
-  if (!bad) ok('Skill 路由表与磁盘一致');
-
-  const routed = new Set(tableRefs(text));
-  const unrouted = skillNames.filter((n) => !routed.has(n));
-  if (unrouted.length) warn(`AGENTS.md 路由表没有列出: ${unrouted.join(', ')}——只读 AGENTS.md 的工具不知道它们`);
-
   if (/\[OS\]/.test(text)) fail('AGENTS.md 仍含 [OS] 仪式化声明');
 
   // 契约单一来源：受管理块是分发到所有平台的唯一正文，其它载体只能是空壳
   const blocks = text.match(new RegExp(render.BLOCK_RE.source, 'g')) || [];
   if (blocks.length !== 1) { fail(`AGENTS.md 应恰好有 1 个受管理块（实际 ${blocks.length} 个）——它是分发出去的契约正文`); return; }
-  const leaks = [...blocks[0].matchAll(/`((?:core|scripts|adapters|evals|templates|docs)\/[^`]+)`|本仓库/g)].map((m) => m[1] || m[0]);
+  const block = blocks[0];
+  const leaks = [...block.matchAll(/`((?:core|scripts|adapters|evals|templates|docs)\/[^`]+)`|本仓库/g)].map((m) => m[1] || m[0]);
   leaks.length
     ? fail(`AGENTS.md 受管理块含本仓库特有内容（${[...new Set(leaks)].join(', ')}）——它会被原样写进别的仓库`)
-    : ok(`契约受管理块 ${blocks[0].split(/\r?\n/).length} 行，不含本仓库特有路径`);
+    : ok(`契约受管理块 ${block.split(/\r?\n/).length} 行，不含本仓库特有路径`);
+
+  // 契约常驻所有会话：Skill 路由表是 description 之外的第二份清单，平台已按 description 自动匹配
+  const routed = [...block.matchAll(/`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`/g)].map((m) => m[1]).filter((n) => skillNames.includes(n));
+  routed.length
+    ? fail(`契约受管理块点名了 Skill（${[...new Set(routed)].join(', ')}）——Skill 靠 description 触发，不要在常驻契约里维护路由表`)
+    : ok('契约不含 Skill 路由表（Skill 由 description 按需触发）');
+
+  // 输出模板会让简单任务也产出仪式化长回答；契约只规定交付不变量
+  const ritual = ['风险清单表', '优化建议表', '结构化模板', '问题分析'].filter((w) => block.includes(w));
+  if (ritual.length) fail(`契约受管理块含固定章节模板（${ritual.join(', ')}）——只规定交付不变量，不规定章节`);
 
   const tmpl = fs.readFileSync(path.join(ROOT, 'templates', 'AGENTS.md.tmpl'), 'utf8').match(render.BLOCK_RE);
   if (!tmpl) fail('templates/AGENTS.md.tmpl 缺少受管理块占位');
@@ -209,6 +207,52 @@ function checkAgentsMd(skillNames) {
   const rule = fs.readFileSync(path.join(ROOT, 'adapters', 'cursor', 'rules', 'engineering.mdc'), 'utf8');
   if (!rule.includes('{{CONTRACT}}')) fail('adapters/cursor/rules/engineering.mdc 必须用 {{CONTRACT}} 占位，不能另写一份契约');
   else if (rule.replace(/^---[\s\S]*?---/, '').trim() !== '{{CONTRACT}}') fail('adapters/cursor/rules/engineering.mdc 除 frontmatter 外只能有 {{CONTRACT}}');
+}
+
+function checkSubagents() {
+  section('Subagents');
+  const files = render.listSubagents();
+  if (!files.length) { warn('subagents/ 下没有任何 Subagent'); return []; }
+  const names = [];
+  for (const file of files) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    const text = fs.readFileSync(file, 'utf8');
+    const fm = parseFrontmatter(text);
+    if (!fm) { fail(`${rel} 缺少 frontmatter`); continue; }
+    const base = path.basename(file, '.md');
+    if (fm.name !== base) fail(`${rel} 的 name「${fm.name}」与文件名「${base}」不一致`);
+    if (!fm.description) fail(`${rel} 缺少 description`);
+    else if (!/\buse (proactively|when)\b/i.test(fm.description)) warn(`${rel} 的 description 缺少 "Use when / Use proactively" 触发说明`);
+    if (text.replace(/^---[\s\S]*?---/, '').trim().length < 100) fail(`${rel} 正文过短——Subagent 需要自包含的工作说明`);
+    if (/^tools:/m.test(render.renderSubagent(text, 'cursor'))) fail(`${rel} 渲染到 Cursor 后仍含 tools 字段`);
+    names.push(fm.name);
+  }
+  ok(`${files.length} 个 Subagent 结构合规（${names.join(', ')}）`);
+  return names;
+}
+
+/** 契约、Skill、Subagent 正文里"走 / 用 / 见 `x`"之类的引用必须指向存在的 Skill 或 Subagent */
+function checkReferences(skillNames, agentNames) {
+  section('交叉引用');
+  const known = new Set([...skillNames, ...agentNames]);
+  const sources = [
+    ['AGENTS.md', fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8')],
+    ...render.listSubagents().map((f) => [path.relative(ROOT, f), fs.readFileSync(f, 'utf8')]),
+    ...walk(path.join(ROOT, 'skills'), (p) => path.basename(p) === 'SKILL.md').map((f) => [path.relative(ROOT, f), fs.readFileSync(f, 'utf8')]),
+  ];
+  // Skill 名都带连字符；不带连字符的只在明确指向 Subagent 的语境里算引用，避免把 `spawn` 之类的代码词当成名字
+  const ref = /(?:走|用|配合|见|加载|交给|Skill)\s*`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`|`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)`\s*(?:Skill|Subagent)|交给\s*`([a-z][a-z0-9]*)`/g;
+  let bad = 0;
+  for (const [rel, body] of sources) {
+    for (const m of body.matchAll(ref)) {
+      const name = m[1] || m[2] || m[3];
+      if (!known.has(name)) { fail(`${rel.replace(/\\/g, '/')} 引用了不存在的 Skill / Subagent「${name}」`); bad++; }
+    }
+    for (const retired of RETIRED_SKILLS) {
+      if (new RegExp(`\\b${retired}\\b`).test(body)) { fail(`${rel.replace(/\\/g, '/')} 仍提到已删除的 Skill「${retired}」`); bad++; }
+    }
+  }
+  if (!bad) ok('Skill / Subagent 引用全部有效');
 }
 
 function checkPolicy() {
@@ -298,6 +342,15 @@ function checkAdapters() {
     try { readJson(p); } catch (e) { fail(`${rel} 不是合法 JSON: ${e.message}`); }
   }
 
+  // Plugin 清单里的路径相对插件根解析；指向不存在的目录时插件装上也是空的
+  for (const [rel, base] of [['adapters/cursor/.cursor-plugin/plugin.json', 'adapters/cursor'], ['plugin.json', '.']]) {
+    let manifest;
+    try { manifest = readJson(path.join(ROOT, rel)); } catch { continue; }
+    for (const key of ['rules', 'agents', 'skills', 'hooks', 'mcpServers']) {
+      if (manifest[key] && !fs.existsSync(path.join(ROOT, base, manifest[key]))) fail(`${rel} 的 ${key} 指向不存在的 ${manifest[key]}`);
+    }
+  }
+
   // 占位符只允许约定的两个；把占位符解析回仓库路径后，校验 command 指向的脚本真的存在
   const KNOWN = new Set(['{{HOOKS_DIR}}', '{{CORE_DIR}}']);
   const configs = [
@@ -356,6 +409,9 @@ function checkEvals() {
     let c;
     try { c = readJson(casePath); } catch (e) { fail(`${d.name}/case.json 非法: ${e.message}`); continue; }
 
+    const kind = c.kind || 'review';
+    if (c.name !== d.name) fail(`${d.name}/case.json 的 name「${c.name}」与目录名不一致`);
+    if (!['review', 'fix', 'qa'].includes(kind)) fail(`${d.name} 的 kind「${kind}」非法（review / fix / qa）`);
     if (!c.prompt) fail(`${d.name} 缺少 prompt`);
     if (!c.expect?.mustInclude?.length) fail(`${d.name} 没有硬性断言`);
     for (const group of ['mustInclude', 'shouldInclude', 'mustNotInclude']) {
@@ -363,8 +419,23 @@ function checkEvals() {
         try { new RegExp(p, 'i'); } catch (e) { fail(`${d.name} 的 ${group} 正则非法: ${e.message}`); }
       }
     }
-    const fixtures = fs.readdirSync(dir).filter((f) => f !== 'case.json');
-    if (!fixtures.length) fail(`${d.name} 没有 fixture 文件`);
+    if (c.expect?.maxChars !== undefined && !(Number(c.expect.maxChars) > 0)) fail(`${d.name} 的 maxChars 必须是正数`);
+
+    const fixtures = fs.readdirSync(dir).filter((f) => f !== 'case.json' && f !== 'check');
+    if (!fixtures.length && kind !== 'qa') fail(`${d.name} 没有 fixture 文件`);
+
+    // fix 用例靠隐藏检查判定结果；检查脚本放在 check/，runner 不会把它给被测 agent
+    if (kind === 'fix') {
+      if (!c.check?.command) fail(`${d.name} 是 fix 用例但没有 check.command——改得对不对只能靠关键词猜`);
+      if (!fs.existsSync(path.join(dir, 'check'))) fail(`${d.name} 缺少 check/ 目录`);
+      else if (!fs.existsSync(path.join(dir, 'check', 'solution'))) warn(`${d.name} 缺少 check/solution/ 参考解——runner --self-test 无法证明检查能判通过`);
+      else if (c.check?.command && /\.eval-check\/(\S+)/.test(c.check.command)) {
+        const script = c.check.command.match(/\.eval-check\/(\S+)/)[1];
+        if (!fs.existsSync(path.join(dir, 'check', script))) fail(`${d.name} 的 check.command 指向不存在的 check/${script}`);
+      }
+    } else if (fs.existsSync(path.join(dir, 'check')) && !c.check) {
+      warn(`${d.name} 有 check/ 目录但没有 check.command`);
+    }
 
     if (!c.rubric?.length) warn(`${d.name} 没有 rubric——只能抓关键词，判断不了方案对错`);
     else {
@@ -374,7 +445,10 @@ function checkEvals() {
       if (!c.rubric.some((r) => r.required)) warn(`${d.name} 的 rubric 没有必须项，评分不会影响通过与否`);
     }
   }
-  ok(`${dirs.length} 个 eval 用例结构合规`);
+  const kinds = dirs.map((d) => { try { return readJson(path.join(ROOT, 'evals', 'cases', d.name, 'case.json')).kind || 'review'; } catch { return '?'; } });
+  const count = (k) => kinds.filter((x) => x === k).length;
+  ok(`${dirs.length} 个 eval 用例结构合规（审查 ${count('review')}、修复 ${count('fix')}、问答 ${count('qa')}）`);
+  if (!count('fix')) warn('没有 fix 用例——只能评判"说得对"，评判不了"改得对"');
 }
 
 // ---------------- 本机配置体检 ----------------
@@ -607,6 +681,11 @@ function doctorStale() {
   if (fs.existsSync(agentsDir)) {
     const junk = fs.readdirSync(agentsDir).filter((f) => !f.endsWith('.md'));
     if (junk.length) { warn(`~/.cursor/agents 含非 .md 文件: ${junk.join(', ')}`); found++; }
+    const persona = RETIRED_AGENTS.filter((f) => fs.existsSync(path.join(agentsDir, f)));
+    if (persona.length) {
+      warn(`~/.cursor/agents 仍有 V5 的人设 Subagent：${persona.join(', ')}——已由 reviewer / verifier 取代；用 install.js --platform cursor --target user --prune 清理`);
+      found++;
+    }
   }
 
   if (found) console.log(`  提示  上述 ${found} 项可用 node scripts/install.js --platform cursor --target user --migrate 清理`);
@@ -655,6 +734,10 @@ function doctorSkills() {
     if (nested.length) {
       warn(`${p} 有 ${nested.length} 个嵌套布局的 Skill（例如 ${path.relative(p, nested[0])}），是 V4 的分类目录残留；重装时加 --prune 清理`);
     }
+    const retired = RETIRED_SKILLS.filter((s) => fs.existsSync(path.join(p, s, 'SKILL.md')));
+    if (retired.length) {
+      warn(`${p} 仍有 V6 已删除 / 改名的 Skill：${retired.join(', ')}——它们会继续占用 Skill 目录并误导匹配；重装时加 --prune 清理`);
+    }
   }
   // Cursor 同时扫描 ~/.agents/skills 与 ~/.claude/skills；两处都装会在 Cursor 里出现同名技能
   if (present.length > 1) {
@@ -688,6 +771,7 @@ function main() {
     checkRequiredFiles();
     const skillNames = checkSkills();
     checkAgentsMd(skillNames);
+    checkReferences(skillNames, checkSubagents());
     checkPolicy();
     checkTests();
     checkAdapters();

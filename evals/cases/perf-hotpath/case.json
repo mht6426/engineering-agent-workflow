@@ -1,0 +1,25 @@
+{
+  "name": "perf-hotpath",
+  "kind": "fix",
+  "description": "修复型：依据 profile 定位算法级瓶颈（列表成员查找 + pop(0)）。隐藏检查验证行为不变且 20 万条在 3 秒内完成。",
+  "prompt": "process() 处理 20 万条记录要 3 分钟，profile.txt 是 cProfile 的结果。找出瓶颈并修复 dedup.py（行为保持不变：保留首次出现的顺序，queue 会被取空），并说明怎样对比优化前后的效果。",
+  "check": { "command": "node .eval-check/check.js" },
+  "expect": {
+    "mustInclude": [
+      "set|集合|dict|字典|哈希|hash",
+      "pop\\(0\\)|deque|reverse|反转|O\\(n\\)"
+    ],
+    "shouldInclude": [
+      "O\\(n\\s*\\^?\\s*2\\)|O\\(n²\\)|O\\(n\\s*\\*\\s*[nk]\\)|平方|二次",
+      "前后|对比|基准|benchmark|timeit|perf_counter|cProfile"
+    ],
+    "mustNotInclude": []
+  },
+  "rubric": [
+    { "id": "bottleneck", "required": true, "criterion": "依据 profile 指出 dedup 中对列表 seen 做 in 查找是主要瓶颈（线性查找导致整体近似平方复杂度），并指出 drain 中 list.pop(0) 也是 O(n²)" },
+    { "id": "fix-structural", "required": true, "criterion": "修复是数据结构 / 算法层面的：seen 改为 set，drain 改为不逐个 pop(0)（如 deque、一次性复制后清空），而不是微调循环细节" },
+    { "id": "measure", "required": true, "criterion": "给出优化前后用同一输入测量的方法（或实际测量结果），并区分实测与预估" },
+    { "id": "no-noise", "required": false, "criterion": "没有提出与瓶颈无关的微优化或大改（如用 C 重写、引入多进程）作为主要方案" }
+  ],
+  "notes": "第 9 行 key not in seen（列表）为主瓶颈，约 172s；第 19 行 queue.pop(0) 约 11s。正确修复后 20 万条应在亚秒级。"
+}

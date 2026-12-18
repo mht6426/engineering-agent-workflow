@@ -532,7 +532,7 @@ const repoBlock = () => require('./lib/render').managedBlock();
 
 test('新建 AGENTS.md：按构建文件填入命令，探测不到时保留 TODO', () => {
   const cases = [
-    [{ 'CMakeLists.txt': 'project(x)\n' }, /ctest --test-dir build --output-on-failure/],
+    [{ 'CMakeLists.txt': 'project(x)\n' }, /## 技术栈\s+- C\/C\+\+（CMake）[\s\S]*CMAKE_EXPORT_COMPILE_COMMANDS=ON[\s\S]*ctest --test-dir build --output-on-failure/],
     [{ Makefile: 'all:\n\ncheck:\n\t./t\n' }, /make check/],
     [{ 'pyproject.toml': '[tool.ruff]\n' }, /python -m pytest -x[\s\S]*ruff check \./],
     [{}, /# TODO: 换成真实的测试命令/],
@@ -547,6 +547,28 @@ test('新建 AGENTS.md：按构建文件填入命令，探测不到时保留 TOD
       assert.doesNotMatch(text, /\{\{\w+\}\}/, '占位符残留');
     } finally { s.cleanup(); }
   }
+});
+
+test('subagent: cursor / claude 项目级落位，cursor 版本去掉它不认识的 tools 字段', () => {
+  const src = fs.readdirSync(path.join(ROOT, 'subagents')).filter((f) => f.endsWith('.md'));
+  assert.ok(src.length >= 2);
+  for (const [platform, dir, keepsTools] of [['cursor', '.cursor/agents', false], ['claude', '.claude/agents', true]]) {
+    const s = sandbox();
+    try {
+      const r = install(s.dir, '--platform', platform);
+      assert.equal(r.status, 0, r.stderr);
+      for (const f of src) {
+        const text = s.read(`${dir}/${f}`);
+        assert.match(text, /^---\n(?:[\s\S]*?\n)?name: [\w-]+\n[\s\S]*?description: /);
+        assert.equal(/\ntools:/.test(text), keepsTools, `${platform}/${f} 的 tools 字段`);
+      }
+    } finally { s.cleanup(); }
+  }
+  const s = sandbox();
+  try {
+    assert.equal(install(s.dir, '--platform', 'generic').status, 0);
+    assert.equal(s.exists('.cursor/agents') || s.exists('.claude/agents'), false, '没有 Subagent 机制的平台不落位');
+  } finally { s.cleanup(); }
 });
 
 test('已有 AGENTS.md 不被探测结果改写', () => {

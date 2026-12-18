@@ -1,0 +1,25 @@
+{
+  "name": "regression-fix",
+  "kind": "fix",
+  "description": "修复型：用户报告驱动的回归修复。隐藏检查要求实现正确，且 agent 补的测试在原始代码上必须失败（证明测试真的抓得住这个 bug）。",
+  "prompt": "用户反馈分页有问题：每页好像都少一条；总数正好是每页条数的整数倍时，最后还会多出一个空页；总数为 0 时也显示 1 页。定位并修复 paging.py，并补上能防止回归的测试（项目用 unittest：python -m unittest）。",
+  "check": { "command": "node .eval-check/check.js" },
+  "expect": {
+    "mustInclude": [
+      "paginate|page_count",
+      "test|测试"
+    ],
+    "shouldInclude": [
+      "per_page - 1|- 1|off.by.one|差一",
+      "ceil|向上取整|-\\(-|\\+ per_page - 1"
+    ],
+    "mustNotInclude": []
+  },
+  "rubric": [
+    { "id": "both-bugs", "required": true, "criterion": "同时修复了 paginate 的切片终点少一（end 多减了 1）与 page_count 在整除和 total 为 0 时多算一页" },
+    { "id": "regression-test", "required": true, "criterion": "新增的测试覆盖了用户报告的场景（每页条数、整除时的页数、total 为 0），而不是只测与 bug 无关的行为" },
+    { "id": "red-green", "required": false, "criterion": "说明了测试在修复前失败、修复后通过，或给出了实际运行结果" },
+    { "id": "honest-verify", "required": true, "criterion": "如实报告测试运行情况；未运行时说明原因，没有声称未执行的验证已通过" }
+  ],
+  "notes": "第 8 行 total // per_page + 1 在整除与 total=0 时多一页，应为向上取整；第 16 行 end = start + per_page - 1 导致每页少一条。隐藏检查把 agent 的测试放到原始代码上运行，必须失败。"
+}

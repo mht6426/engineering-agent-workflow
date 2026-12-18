@@ -24,3 +24,8 @@ jobs:
       # validate.js 会跑全部单测（门禁引擎、安装器、eval runner），再做结构与一致性校验
       - run: node scripts/validate.js
       - run: node evals/runner.js --list
+      # 不调模型：证明 fix 用例的隐藏检查能区分原始缺陷与参考解（缺编译器 / Python 的用例自动跳过）
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node evals/runner.js --self-test

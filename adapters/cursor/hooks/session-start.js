@@ -2,9 +2,7 @@
 'use strict';
 
 /**
- * sessionStart：只注入两行提醒 + 门禁自检结果。
- *
- * 不倾倒文档树——契约在 AGENTS.md，流程在 Skills，两者都由平台自己按需加载。
+ * sessionStart：门禁自检。正常时不注入任何内容——契约已由规则 / AGENTS.md 加载，重复注入只占上下文。
  * 自检失败时明确写进上下文，避免"门禁挂了但没人知道"。
  */
 
@@ -32,12 +30,5 @@ function guardStatus() {
   }
 }
 
-const lines = [
-  '工程模式（C/C++/Python）：证据优先，最小 diff，未验证不要声称已完成。',
-  '简单问题直接回答；按需加载 Skill，不要预读文档树。',
-];
-
 const problem = guardStatus();
-if (problem) lines.push(`⚠ ${problem}`);
-
-process.stdout.write(JSON.stringify({ additional_context: lines.join(' ') }));
+process.stdout.write(JSON.stringify(problem ? { additional_context: `⚠ ${problem}` } : {}));

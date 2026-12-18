@@ -7,6 +7,18 @@ node scripts/install.js --platform claude --target user --prune
 node scripts/install.js --platform claude --project /path/to/repo
 ```
 
+Windows 上想一次做完（自检 → 备份 → 安装 → 探针 → 体检，可回滚）：
+
+```powershell
+.\scripts\apply-claude-code.ps1              # 用户级
+.\scripts\apply-claude-code.ps1 -Project D:\src\my-daemon
+.\scripts\apply-claude-code.ps1 -DryRun      # 只看计划
+.\scripts\apply-claude-code.ps1 -Restore     # 回到最近一次备份
+```
+
+脚本默认带 `--prune`（清掉上一版的遗留 Skills）；备份写在 `~/.claude/backups/eaw-<时间>/`，
+同目录的 `restore-map.json` 记录每个文件原本的落点，`-Restore` 据此还原。
+
 ## 关键事实：有 CLAUDE.md 时不读 AGENTS.md
 
 Claude Code v2.1.277 起，仓库里**没有** `CLAUDE.md` 时会直接读 `AGENTS.md`；
@@ -33,6 +45,7 @@ Claude Code v2.1.277 起，仓库里**没有** `CLAUDE.md` 时会直接读 `AGEN
 | `settings.json` + 策略渲染的 `permissions.deny` | `.claude/settings.json`（**合并**，保留你原有键）| 权限 + hooks |
 | `CLAUDE.md.tmpl` | `<repo>/CLAUDE.md` | `@AGENTS.md` 导入 |
 | `skills/` | `.claude/skills/<name>/` | Claude 暂不读 `.agents/skills` |
+| `subagents/*.md` | `.claude/agents/` | `reviewer` / `verifier`，原样复制（保留 `tools:` 只读白名单）|
 
 `permissions.deny` 不在模板里手写，由安装器从 `core/policy/agent-policy.json` 渲染：
 `fileRead.deny` → `Read(...)`，`fileWrite.deny` → `Edit(...)`（每条同时生成 `~/` 版本），
@@ -53,9 +66,9 @@ Claude Code v2.1.277 起，仓库里**没有** `CLAUDE.md` 时会直接读 `AGEN
 
 ## Skills 与 Subagent
 
-Skills 与 Cursor 共用同一份源（`skills/`）。Cursor 的 `.mdc` Rules 和 Subagent
-定义不会安装到这里——Claude Code 有自己的 `.claude/agents/`，需要时另行编写，
-但**不要**把 Skill 里的清单复制进去。
+Skills 与 Subagent 都与 Cursor 共用同一份源（`skills/`、`subagents/`）。Subagent 只做一件事：
+在独立上下文里**审查**（`reviewer`）或**验证**（`verifier`），避免作者自审的确认偏差；
+领域清单留在 Skill 里，不复制进 Subagent。
 
 ## 迁移检查
 

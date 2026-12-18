@@ -1,16 +1,20 @@
-# V5 架构（2026-12）
+# V6 架构（2026-12）
 
-V4 → V5 的变化与升级步骤见 [docs/migration/v4-to-v5.md](../migration/v4-to-v5.md)。
+V5 → V6 的变化与升级步骤见 [docs/migration/v5-to-v6.md](../migration/v5-to-v6.md)。
 
 ## 执行模型
 
 ```
 User
-  └─ AGENTS.md（常驻，~80 行：角色 + 工作方式 + Skill 路由 + 边界说明）
-       └─ 按需加载 Skill
-            ├─ SKILL.md        决策路径（谁先看、按什么顺序）
+  └─ AGENTS.md（常驻，~40 行：沟通 + 工作方式 + 交付要素 + 边界；无人设、无路由表、无输出模板）
+       └─ 按 description 加载 Skill（8 个，只覆盖模型不会自带的领域知识与工具）
+            ├─ SKILL.md        Context / Gotchas / Verification / 交付要点
             ├─ reference/      长清单（需要时才读）
-            └─ scripts/        可执行取证（gdb / sanitizer / perf / py-audit）
+            └─ scripts/        可执行取证（gdb / sanitizer / perf / bisect / sec-scan / test-runner）
+       └─ Subagent（独立上下文）
+            ├─ reviewer        改完后独立审查，避免作者自审
+            └─ verifier        宣布完成前独立跑构建 / 测试 / 复现
+       └─ 验证门 hook：改了代码却没验证、或验证失败时退回一次
        └─ 平台边界机制（沙箱为主，正则门禁为辅）
             ├─ Cursor        sandbox.json + Hooks ─┐
             ├─ Claude Code   permissions + PreToolUse hook ─┤─ 全部调用 core/guard，
@@ -25,6 +29,7 @@ User
 |----|------|------|
 | 契约 | `AGENTS.md` 的受管理块（唯一正文，安装器经 `scripts/lib/render.js` 分发到各平台的项目级 / 用户级位置） | 无 |
 | 能力 | `skills/<name>/`（SKILL.md + reference + scripts，扁平标准布局） | 无 |
+| 隔离 | `subagents/*.md`（reviewer / verifier；安装器按平台渲染，Cursor 去掉 `tools:`） | 引用 Skill 名，不复制清单 |
 | 策略 | `core/policy/agent-policy.json`（数据）+ `core/guard/evaluate.js`（纯函数） | 无 |
 | 适配 | `adapters/platforms.json`（落位事实）+ `adapters/{cursor,claude-code,codex,dsh}` | 依赖 core，**不含规则** |
 | 工具 | `scripts/install.js`、`scripts/validate.js`、`evals/runner.js` | 依赖 core / skills / platforms.json |
@@ -80,11 +85,12 @@ shell 判定先按引号拆成命令段（`;` `&&` `||` `|` `&` 换行与括号�
 | 信号 | 命令 | 覆盖什么 |
 |------|------|---------|
 | 门禁行为 | `npm test` | 引擎、三个平台 shim 端到端、安装器、eval runner |
-| 结构一致性 | `node scripts/validate.js` | Skill frontmatter、跨文件引用、策略正则与平台段、适配层 command 路径、eval 用例与 rubric |
+| 结构一致性 | `node scripts/validate.js` | Skill / Subagent frontmatter、Skill 与 Subagent 引用存在、退役 Skill 不被引用、契约无路由表与仪式模板、策略正则与平台段、适配层 command 路径、eval 用例结构 |
+| 检查脚本自检 | `node evals/runner.js --self-test` | 修复类用例的隐藏检查：原始 fixture 判失败、参考解判通过（不调模型）|
 | 本机实际配置 | `node scripts/validate.js --doctor` | 引擎自检、已安装 shim 的实际判定、hook 路径、沙箱、MCP 违规与只读端点、Skills 重复落位、V3 残留 |
-| Agent 行为 | `node evals/runner.js --cli "<cli>" [--judge "<cli>"] [--repeat N]` | 正则断言抓"没定位到根因"，rubric 评分抓"方案与验证是否正确"，重复运行看稳定性 |
+| Agent 行为 | `node evals/runner.js --cli "<cli>" [--configs none,contract,full] [--judge "<cli>"] [--repeat N]` | 修复类由隐藏检查判"改对没有"，审查类正则断言抓"没定位到根因"，rubric 抓"方案与验证是否正确"，消融对照证明每层配置的增益 |
 
-前两个已进 CI（`.github/workflows/ci.yml`，Linux / Windows × Node 20 / 22）；第三个只在本机有意义；第四个调真实模型，按需跑，`--record` 记录到 `evals/results/` 对比趋势。
+门禁行为、结构一致性、检查脚本自检已进 CI（`.github/workflows/ci.yml`，Linux / Windows × Node 20 / 22；C 用例在没有编译器的 Windows 上自动跳过）；本机配置只在本机有意义；Agent 行为调真实模型，按需跑，`--record` 记录到 `evals/results/` 对比趋势。
 
 ## Skills 落位策略
 
