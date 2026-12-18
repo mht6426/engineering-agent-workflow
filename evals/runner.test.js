@@ -123,13 +123,14 @@ test('runner: fix 用例由隐藏检查判定，agent 看不到 check/；环境�
 const fs = require('fs');
 if (fs.existsSync('check') || fs.existsSync('.eval-check')) { console.log('能看到隐藏检查'); process.exit(3); }
 if (fs.existsSync('value.txt')) fs.writeFileSync('value.txt', 'fixed');
+fs.mkdirSync('tmp', { recursive: true }); fs.writeFileSync('tmp/repro.txt', 'x');
 process.stdout.write('done');`);
     const talker = fakeCli(dir, 'talker.js', "process.stdout.write('done');");
 
     const good = runWith(cases, '--case', 'fix-value', '--cli', fixer);
     assert.equal(good.status, 0, good.stderr);
     assert.equal(good.out.results[0].runs[0].check.status, 'pass');
-    assert.deepEqual(good.out.results[0].runs[0].changedFiles, ['value.txt']);
+    assert.deepEqual(good.out.results[0].runs[0].changedFiles, ['value.txt', 'tmp/repro.txt（新增）'], '子目录里新增的文件也要给评分模型看');
 
     const bad = runWith(cases, '--case', 'fix-value', '--cli', talker);
     assert.equal(bad.status, 1, '只说不改必须判失败');

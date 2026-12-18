@@ -111,9 +111,9 @@ node evals/runner.js --cli "claude -p" --configs none,contract,full --repeat 3  
 |------|------|
 | `core/guard/evaluate.test.js` | 27 组：引号/通配绕过、命令串联与嵌套执行、引号内数据不误报、`+refspec` 强推、系统目录、shell 读凭据 / 写门禁配置、MCP 白名单、平台 ask 降级（含回环地址放行、`find -delete` 不误拒）、密钥误伤 |
 | `core/hooks/format-edited.test.js` | 3 组：无格式化配置不动文件、就近配置选格式化器、不越过仓库根 |
-| `core/hooks/verify-gate.test.js` | 7 组：三个平台的退回协议、验证后放行、**验证失败仍退回**、再次编辑重新要求、文档改动不触发、AGENTS.md 声明的命令、异常放行 |
+| `core/hooks/verify-gate.test.js` | 10 组：三个平台的退回协议、验证后放行、**验证失败仍退回**、再次编辑重新要求、文档改动不触发、AGENTS.md 声明的命令、**本轮新增未跟踪文件只提醒一次、不删除**、非 git 仓库跳过、异常放行 |
 | `scripts/install.test.js` | 36 组：技术栈与构建命令探测、内容保留、幂等、`--prune` 不误删、V4 残留清理、跨平台并存、扁平落位、**契约块与仓库一致（项目 / Cursor / Claude / Codex 用户级）**、Subagent 按平台渲染、Claude 旧 permissions 自动清理、`guard` 字段与落盘一致、三个平台 shim 端到端、dry-run、参数校验 |
-| `evals/runner.test.js` | 6 组：fixture 隔离、rubric 与通过率、修复类隐藏检查（通过 / 失败 / 环境缺失跳过）、`maxChars`、`--configs` 注入与分组报告、`--self-test` |
+| `evals/runner.test.js` | 6 组：fixture 隔离、rubric 与通过率、修复类隐藏检查（通过 / 失败 / 环境缺失跳过）、改动文件含子目录新增、`maxChars`、`--configs` 注入与分组报告、`--self-test` |
 
 ## 平台差异
 

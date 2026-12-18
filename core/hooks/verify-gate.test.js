@@ -105,6 +105,63 @@ test('带退出码时失败的验证不算数，退回原因指出失败的命�
   } finally { s.cleanup(); }
 });
 
+const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
+
+function gitSession(platform) {
+  const s = session(platform);
+  fs.rmSync(path.join(s.repo, '.git'), { recursive: true, force: true });
+  assert.equal(spawnSync('git', ['init', '-q', s.repo]).status, 0);
+  const write = (rel, text = 'x\n') => {
+    fs.mkdirSync(path.dirname(path.join(s.repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(s.repo, rel), text);
+  };
+  return { ...s, write };
+}
+
+test('工作区卫生: 只追问本轮新增、未被忽略的未跟踪文件；只提醒一次，不删除', { skip: !hasGit && '未找到 git' }, () => {
+  const s = gitSession('claude');
+  try {
+    s.write('.gitignore', 'build/\n');
+    s.write('notes.txt');
+    assert.equal(s.send({ hook_event_name: 'UserPromptSubmit', prompt: 'fix it' }), null);
+
+    s.write('repro_tmp.py');
+    s.write('build/out.log');
+    const first = s.send({ hook_event_name: 'Stop', stop_hook_active: false });
+    assert.equal(first.decision, 'block');
+    assert.match(first.reason, /新增了 1 个未被 git 跟踪的文件：repro_tmp\.py/);
+    assert.doesNotMatch(first.reason, /notes\.txt|out\.log/, '提交前已有的、被忽略的文件不该追问');
+    assert.equal(s.send({ hook_event_name: 'Stop', stop_hook_active: true }), null, '说明保留原因后必须放行');
+    assert.ok(fs.existsSync(path.join(s.repo, 'repro_tmp.py')), '只提醒，不能自动删除');
+  } finally { s.cleanup(); }
+});
+
+test('工作区卫生: 中间文件已清理则放行；与未验证提醒合并为一次退回', { skip: !hasGit && '未找到 git' }, () => {
+  const s = gitSession('cursor');
+  try {
+    assert.deepEqual(s.send({ hook_event_name: 'beforeSubmitPrompt', prompt: 'fix it' }), { continue: true });
+    s.write('scratch.txt');
+    fs.rmSync(path.join(s.repo, 'scratch.txt'));
+    assert.deepEqual(s.send({ hook_event_name: 'stop', status: 'completed', loop_count: 0 }), {});
+
+    s.send({ hook_event_name: 'beforeSubmitPrompt', prompt: 'again' });
+    s.send({ hook_event_name: 'afterFileEdit', file_path: 'src/a.c' });
+    s.write('debug.log');
+    const msg = s.send({ hook_event_name: 'stop', status: 'completed', loop_count: 0 }).followup_message;
+    assert.match(msg, /a\.c[\s\S]*没有运行构建或测试/);
+    assert.match(msg, /debug\.log/);
+  } finally { s.cleanup(); }
+});
+
+test('工作区卫生: 不是 git 仓库时跳过检查', () => {
+  const s = session('claude');
+  try {
+    s.send({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    fs.writeFileSync(path.join(s.repo, 'tmp.txt'), 'x');
+    assert.equal(s.send({ hook_event_name: 'Stop' }), null);
+  } finally { s.cleanup(); }
+});
+
 test('缺会话 ID 或输入非法时放行', () => {
   for (const input of ['{"hook_event_name":"Stop"}', 'not json']) {
     const r = spawnSync(process.execPath, [GATE, '--platform', 'claude'], { input, encoding: 'utf8' });

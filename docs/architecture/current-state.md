@@ -14,7 +14,7 @@ User
        └─ Subagent（独立上下文）
             ├─ reviewer        改完后独立审查，避免作者自审
             └─ verifier        宣布完成前独立跑构建 / 测试 / 复现
-       └─ 验证门 hook：改了代码却没验证、或验证失败时退回一次
+       └─ 验证门 hook：改了代码却没验证、验证失败、或留下新的未跟踪文件时退回一次
        └─ 平台边界机制（沙箱为主，正则门禁为辅）
             ├─ Cursor        sandbox.json + Hooks ─┐
             ├─ Claude Code   permissions + PreToolUse hook ─┤─ 全部调用 core/guard，

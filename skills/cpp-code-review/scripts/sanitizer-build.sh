@@ -51,7 +51,8 @@ if [[ -z "$run_cmd" ]]; then
 fi
 
 printf '\n=== [%s] 运行 ===\n%s\n\n' "$kind" "$run_cmd"
-log="sanitizer-${kind}-$(date +%Y%m%d-%H%M%S).log"
+# 日志写系统临时目录：写进当前目录会在被测工程里留下未跟踪文件
+log=$(mktemp "${TMPDIR:-/tmp}/sanitizer-${kind}.XXXXXX.log")
 set +e
 eval "$run_cmd" 2>&1 | tee "$log"
 rc=${PIPESTATUS[0]}

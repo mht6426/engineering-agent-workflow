@@ -30,6 +30,13 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node {{CORE_DIR}}/hooks/verify-gate.js --platform claude", "timeout": 5 }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

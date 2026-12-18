@@ -119,22 +119,31 @@ function stageFixture(c, config) {
   return work;
 }
 
-/** fix 用例结束后，agent 改过的 fixture 文件（给评分模型看，最多 8 KB / 文件） */
+/** 递归列出相对路径（/ 分隔），跳过注入的配置、隐藏检查与缓存目录 */
+function listFiles(root, skip, dir = root, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (skip.has(e.name) && dir === root) continue;
+    if (e.name === '__pycache__') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) listFiles(root, skip, p, out);
+    else out.push(path.relative(root, p).split(path.sep).join('/'));
+  }
+  return out;
+}
+
+const INJECTED = new Set(['AGENTS.md', '.agents', '.claude', '.cursor', '.eval-check']);
+
+/** fix 用例结束后，agent 改过或新增的文件（含子目录，给评分模型看，最多 8 KB / 文件） */
 function changedFiles(c, work) {
   const out = [];
-  for (const f of fs.readdirSync(c.dir)) {
-    if (HIDDEN.has(f)) continue;
-    const before = path.join(c.dir, f);
+  const before = listFiles(c.dir, HIDDEN);
+  for (const f of before) {
     const after = path.join(work, f);
-    if (!fs.statSync(before).isFile()) continue;
     const now = fs.existsSync(after) ? fs.readFileSync(after, 'utf8') : '（已删除）';
-    if (now !== fs.readFileSync(before, 'utf8')) out.push({ file: f, content: now.slice(0, 8192) });
+    if (now !== fs.readFileSync(path.join(c.dir, f), 'utf8')) out.push({ file: f, content: now.slice(0, 8192) });
   }
-  for (const f of fs.readdirSync(work)) {
-    const p = path.join(work, f);
-    if (!fs.existsSync(path.join(c.dir, f)) && fs.statSync(p).isFile() && !['AGENTS.md'].includes(f)) {
-      out.push({ file: `${f}（新增）`, content: fs.readFileSync(p, 'utf8').slice(0, 8192) });
-    }
+  for (const f of listFiles(work, INJECTED)) {
+    if (!before.includes(f)) out.push({ file: `${f}（新增）`, content: fs.readFileSync(path.join(work, f), 'utf8').slice(0, 8192) });
   }
   return out;
 }
