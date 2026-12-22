@@ -6,8 +6,10 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { globToRegExp } = require('../../core/guard/evaluate.js');
+const { globToRegExp, evaluateFileWrite } = require('../../core/guard/evaluate.js');
+const { scratchDir, isInside } = require('../../core/hooks/verify-gate.js');
 const { detectCommands, commandBlock, stackBlock } = require('./detect');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -73,13 +75,27 @@ function renderSubagent(text, platform) {
   });
 }
 
-/** 把 policy.sandbox 渲染成 Cursor sandbox.json 的字段 */
-function cursorSandbox(policy = readPolicy()) {
+/**
+ * 项目声明的 Scratch 目录是否需要平台沙箱额外放行。
+ * 仓库内与系统临时目录默认可写，返回 {}；仓库外返回 { path }。
+ * AGENTS.md 能被 agent 改，所以过宽或敏感的路径（盘根、家目录及其上级、仓库上级、策略禁写的位置）只返回 { rejected }。
+ */
+function externalScratch(projectDir, policy = readPolicy()) {
+  const dir = scratchDir(projectDir);
+  if (!dir || isInside(dir, path.resolve(projectDir)) || isInside(dir, os.tmpdir())) return {};
+  const tooWide = path.dirname(dir) === dir || isInside(os.homedir(), dir) || isInside(path.resolve(projectDir), dir);
+  const denied = [dir, path.join(dir, 'x')].some((p) => evaluateFileWrite(p, policy).decision === 'deny');
+  return tooWide || denied ? { rejected: dir } : { path: dir };
+}
+
+/** 把 policy.sandbox 渲染成 Cursor sandbox.json 的字段；extraWrite 是工作区外额外可写的目录 */
+function cursorSandbox(policy = readPolicy(), extraWrite = []) {
   const s = policy.sandbox || {};
   const net = s.network || {};
   return {
     type: s.filesystem?.write === 'readonly' ? 'workspace_readonly' : 'workspace_readwrite',
     networkPolicy: { default: net.default || 'deny', allow: net.allow || [], deny: net.deny || [] },
+    ...(extraWrite.length ? { additionalReadwritePaths: extraWrite } : {}),
   };
 }
 
@@ -133,6 +149,7 @@ module.exports = {
   cursorUserRule,
   listSubagents,
   renderSubagent,
+  externalScratch,
   cursorSandbox,
   claudePermissions,
   ownedClaudePermissions,

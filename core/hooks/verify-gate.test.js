@@ -10,6 +10,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const { scratchDir } = require('./verify-gate.js');
+
 const GATE = path.join(__dirname, 'verify-gate.js');
 
 function session(platform) {
@@ -150,6 +152,55 @@ test('工作区卫生: 中间文件已清理则放行；与未验证提醒合并
     const msg = s.send({ hook_event_name: 'stop', status: 'completed', loop_count: 0 }).followup_message;
     assert.match(msg, /a\.c[\s\S]*没有运行构建或测试/);
     assert.match(msg, /debug\.log/);
+  } finally { s.cleanup(); }
+});
+
+test('工作区卫生: 被忽略的日志也追问，整个被忽略的目录不查', { skip: !hasGit && '未找到 git' }, () => {
+  const s = gitSession('claude');
+  try {
+    s.write('.gitignore', '*.log\n*.o\nbuild/\n');
+    s.write('old.log');
+    s.send({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    s.write('src/run.log');
+    s.write('src/a.o');
+    s.write('build/test.log');
+    const { reason } = s.send({ hook_event_name: 'Stop' });
+    assert.match(reason, /新增了 1 个未被 git 跟踪的文件：src\/run\.log/);
+    assert.doesNotMatch(reason, /old\.log|a\.o|build/, '已有日志、普通构建产物、被忽略的目录不该追问');
+  } finally { s.cleanup(); }
+});
+
+test('工作区卫生: AGENTS.md 声明的 Scratch 目录不追问，提示里给出该目录', { skip: !hasGit && '未找到 git' }, () => {
+  const s = gitSession('claude');
+  try {
+    s.write('AGENTS.md', '# x\n\nScratch: `.scratch`\n');
+    s.send({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    s.write('.scratch/repro.py');
+    s.write('.scratch/run.log');
+    assert.equal(s.send({ hook_event_name: 'Stop' }), null);
+
+    s.send({ hook_event_name: 'UserPromptSubmit', prompt: 'y' });
+    s.write('.scratch-other/repro.py');
+    const { reason } = s.send({ hook_event_name: 'Stop' });
+    assert.match(reason, /\.scratch-other\/repro\.py/, '只是前缀相同的目录不算');
+    assert.ok(reason.includes(path.join(s.repo, '.scratch')));
+  } finally { s.cleanup(); }
+});
+
+test('scratchDir: 注释与契约块里的示例不算声明；支持 ~/、相对与绝对路径', () => {
+  const s = session('claude');
+  const parse = (text) => {
+    fs.writeFileSync(path.join(s.repo, 'AGENTS.md'), text);
+    return scratchDir(s.repo);
+  };
+  try {
+    assert.equal(scratchDir(s.repo), null, '没有 AGENTS.md');
+    assert.equal(parse('<!-- 示例\n     Scratch: /a\n-->\n<!-- managed:x:start -->\nScratch: /b\n<!-- managed:x:end -->\n'), null);
+    assert.equal(parse('Scratch:\n\n## 下一段\n'), null, '空值不能吃到下一行');
+    assert.equal(parse('- Scratch: ~/tmp/p\r\n'), path.join(os.homedir(), 'tmp', 'p'));
+    assert.equal(parse('Scratch: my dir\n'), path.join(s.repo, 'my dir'));
+    const abs = path.join(os.tmpdir(), 'abs');
+    assert.equal(parse(`Scratch: ${abs}\n`), abs);
   } finally { s.cleanup(); }
 });
 

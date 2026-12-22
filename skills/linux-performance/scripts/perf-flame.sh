@@ -20,8 +20,9 @@ if [[ "$paranoid" -gt 1 ]]; then
   printf '      sudo sysctl -w kernel.perf_event_paranoid=1\n' >&2
 fi
 
-stamp=$(date +%Y%m%d-%H%M%S)
-data="perf-${stamp}.data"
+# 产物写系统临时目录：写进当前目录会污染被测工程
+outdir=$(mktemp -d "${TMPDIR:-/tmp}/perf-flame.XXXXXX")
+data="$outdir/perf.data"
 
 case "$mode" in
   --pid)
@@ -35,19 +36,18 @@ case "$mode" in
   *) die "未知模式: $mode" ;;
 esac
 
-perf report -i "$data" --stdio --sort overhead,symbol 2>/dev/null | head -60 > "perf-top-${stamp}.txt"
-printf '热点摘要: perf-top-%s.txt\n' "$stamp"
+perf report -i "$data" --stdio --sort overhead,symbol 2>/dev/null | head -60 > "$outdir/top.txt"
+printf '产物目录: %s\n热点摘要: %s\n' "$outdir" "$outdir/top.txt"
 
-folded="perf-folded-${stamp}.txt"
-perf script -i "$data" > "perf-script-${stamp}.txt"
+perf script -i "$data" > "$outdir/script.txt"
 
 if command -v stackcollapse-perf.pl >/dev/null 2>&1 && command -v flamegraph.pl >/dev/null 2>&1; then
-  stackcollapse-perf.pl "perf-script-${stamp}.txt" > "$folded"
-  flamegraph.pl "$folded" > "flame-${stamp}.svg"
-  printf '火焰图: flame-%s.svg\n' "$stamp"
+  stackcollapse-perf.pl "$outdir/script.txt" > "$outdir/folded.txt"
+  flamegraph.pl "$outdir/folded.txt" > "$outdir/flame.svg"
+  printf '火焰图: %s\n' "$outdir/flame.svg"
 else
   printf '未找到 FlameGraph（github.com/brendangregg/FlameGraph），已保留原始 perf script 输出。\n' >&2
-  printf '折叠栈可后续在有工具的机器生成: stackcollapse-perf.pl perf-script-%s.txt\n' "$stamp" >&2
+  printf '折叠栈可后续在有工具的机器生成: stackcollapse-perf.pl %s\n' "$outdir/script.txt" >&2
 fi
 
 printf '\n下一步: 记录 baseline 指标（延迟/吞吐/CPU/内存），优化后用同样命令复测对比。\n'

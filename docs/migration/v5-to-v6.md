@@ -24,8 +24,8 @@ V5 的分层（契约 / 能力 / 策略 / 适配）是对的，问题在"喂给�
 | Skill 正文 | 清单为主 | 统一为 Context / Gotchas / Verification / 交付要点；新增脚本 `bisect-run.sh`、`compdb.sh`、`test-runner.sh`、`sec-scan.sh` |
 | `security-review` | `disable-model-invocation: true` | 可被模型按 description 调用 |
 | Subagent | `adapters/cursor/agents/` 两个人设，仅 Cursor | 仓库根 `subagents/`：`reviewer`、`verifier`；安装到 `.cursor/agents` 与 `.claude/agents`（Cursor 版本去掉它不认识的 `tools:`）|
-| 验证门 | 跑过验证命令即放行 | 识别退出码：验证失败仍退回，提示失败的命令；提交提示词时记下已有的未跟踪文件，Stop 时本轮新增的（未被忽略的）一并退回一次，只提醒、不删除 |
-| 工作区卫生 | 无约定 | 契约新增：引用前确认文件存在、同名文件用完整路径、中间文件放临时目录并在收尾清理；`sanitizer-build.sh` 日志改写系统临时目录 |
+| 验证门 | 跑过验证命令即放行 | 识别退出码：验证失败仍退回，提示失败的命令；提交提示词时记下已有的未跟踪文件，Stop 时本轮新增的（含被忽略的日志 / 转储）一并退回一次，只提醒、不删除 |
+| 工作区卫生 | 无约定 | 契约新增：引用前确认文件存在、同名文件用完整路径、中间文件（含日志）放临时目录并在收尾清理；项目可用 `Scratch: <路径>` 指定目录，安装器同步 Cursor 沙箱白名单；`sanitizer-build.sh`、`perf-flame.sh`、`core-triage.sh` 的产物改写系统临时目录 |
 | sessionStart | 每次注入两行提醒 | 只在门禁失效时注入警告，正常时不占上下文 |
 | 门禁 `data-upload` | Cursor / Codex 上一律拒绝 | 只发往回环地址（localhost / 127.x / ::1）的请求放行；含外部 URL 或主机名仍按原规则 |
 | 门禁 `find-delete` | Cursor / Codex 上拒绝 | 工作目录内 `fallback: allow`，Claude 照常确认；新增 `find-delete-critical`：从根 / 家 / 系统目录起的批量删除在所有平台拒绝 |

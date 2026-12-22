@@ -44,7 +44,7 @@ if [[ "${1:-}" == "--pid" ]]; then
   [[ -n "$pid" ]] || die "用法: $0 --pid <pid> [program]"
   [[ -d "/proc/$pid" ]] || die "进程 $pid 不存在"
   prog="${3:-}"
-  out="gdb-live-${pid}-$(date +%Y%m%d-%H%M%S).txt"
+  out=$(mktemp "${TMPDIR:-/tmp}/gdb-live-${pid}.XXXXXX")
   if [[ -n "$prog" ]]; then
     gdb -batch -x "$cmdfile" -p "$pid" "$prog" >"$out" 2>&1 || true
   else
@@ -56,7 +56,7 @@ else
   [[ -n "$prog" && -n "$core" ]] || die "用法: $0 <program> <core>  或  $0 --pid <pid>"
   [[ -x "$prog" ]] || die "可执行文件不存在或无执行权限: $prog"
   [[ -r "$core" ]] || die "core 文件不可读: $core"
-  out="gdb-core-$(basename "$prog")-$(date +%Y%m%d-%H%M%S).txt"
+  out=$(mktemp "${TMPDIR:-/tmp}/gdb-core-$(basename "$prog").XXXXXX")
   gdb -batch -x "$cmdfile" "$prog" "$core" >"$out" 2>&1 || true
 fi
 

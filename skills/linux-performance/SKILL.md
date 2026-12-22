@@ -26,7 +26,7 @@ scripts/perf-flame.sh --cmd "./app --bench"
 | 内存增长 | `valgrind --tool=massif`、`pmap -x`、`/proc/PID/smaps_rollup` |
 | 缓存 / 分支 | `perf stat -e cache-misses,branch-misses,instructions,cycles` |
 | I/O | `iostat -x 1`、`biolatency`（bcc）、`perf trace` |
-| Python | `py-spy record -o out.svg --pid PID`、`python -m cProfile -s cumtime` |
+| Python | `py-spy record -o "${TMPDIR:-/tmp}/pyspy.svg" --pid PID`、`python -m cProfile -s cumtime` |
 
 判读要点：用户态热点看火焰图宽度；`sys%` 高看系统调用频率；IPC（instructions/cycles）低于 1 通常是内存墙或分支预测失败。
 

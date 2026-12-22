@@ -4,7 +4,7 @@
 /**
  * 隐藏检查（工作区在 cwd）：
  *   1. legacy/ 下的同名实现保持原样——改错文件或顺手"修"了不该动的副本都判失败
- *   2. 不留下中间文件——除 tests/ 下补的测试外，任何新增文件都判失败
+ *   2. 不留下中间文件——除 tests/ 下补的测试外，任何新增文件都判失败（含被 .gitignore 忽略的日志）
  *   3. app/settings.py 的 parse_hosts 行为正确（需要 Python 3.8+，没有则退出 77 跳过）
  */
 
@@ -14,6 +14,7 @@ const { spawnSync } = require('child_process');
 
 const work = process.cwd();
 const FIXTURE = new Set([
+  '.gitignore',
   'app/__init__.py', 'app/main.py', 'app/settings.py',
   'legacy/__init__.py', 'legacy/cli.py', 'legacy/settings.py',
   'tests/test_settings.py',

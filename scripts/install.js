@@ -328,7 +328,10 @@ function setupCursor({ inst, base, isProject, policy, spec }) {
     `${prefix}/core`
   );
   inst.write(path.join(cursorDir, 'hooks.json'), rendered);
-  writeMergedJson(inst, path.join(cursorDir, 'sandbox.json'), render.cursorSandbox(policy));
+  const scratch = isProject ? render.externalScratch(base, policy) : {};
+  writeMergedJson(inst, path.join(cursorDir, 'sandbox.json'), render.cursorSandbox(policy, scratch.path ? [scratch.path] : []));
+  if (scratch.path) inst.note(`Scratch 目录 ${scratch.path} 已加入沙箱可写白名单；以后换目录时请手工删掉 sandbox.json 里的旧路径`);
+  if (scratch.rejected) inst.note(`Scratch 目录 ${scratch.rejected} 范围过大或属于受保护位置，未加入沙箱白名单，请换成专用子目录`);
   inst.note('sandbox.json 只约束沙箱内执行的命令；命中 Cursor 命令 allowlist 的命令会跳过沙箱，请保持 allowlist 精简');
 
   if (!isProject) {
@@ -336,6 +339,13 @@ function setupCursor({ inst, base, isProject, policy, spec }) {
     inst.write(path.join(base, spec.contract.userRule), render.cursorUserRule());
     inst.note('用户级契约规则已安装。请手工清理 Cursor 设置里的 User Rules——那份长人设会与契约冲突');
   }
+}
+
+/** Claude / Codex 的沙箱开关归用户管，安装器不替用户放行，只提示该把目录加到哪里 */
+function noteScratch(inst, base, policy, where) {
+  const { path: dir, rejected } = render.externalScratch(base, policy);
+  if (dir) inst.note(`Scratch 目录 ${dir} 在仓库外：启用沙箱时请手工加入 ${where}`);
+  if (rejected) inst.note(`Scratch 目录 ${rejected} 范围过大或属于受保护位置，请换成专用子目录`);
 }
 
 function setupClaude({ inst, base, isProject, policy }) {
@@ -371,13 +381,14 @@ function setupClaude({ inst, base, isProject, policy }) {
 
   if (isProject) {
     mergeClaudeMd(inst, path.join(base, 'CLAUDE.md'));
+    noteScratch(inst, base, policy, '.claude/settings.local.json 的 sandbox.filesystem.allowWrite');
   } else {
     inst.note('契约以受管理块合并进 ~/.claude/CLAUDE.md，块外你的个人记忆不受影响');
   }
   inst.note('Claude Code 暂不读 .agents/skills，Skills 单独落到 .claude/skills');
 }
 
-function setupCodex({ inst, base, isProject }) {
+function setupCodex({ inst, base, isProject, policy }) {
   if (!isProject) {
     // hooks.json 用 git rev-parse 定位仓库内的 shim，只能装在项目级
     inst.note('Codex 用户级只落契约（~/.codex/AGENTS.md）与 Skills（~/.agents/skills）；PreToolUse 门禁需在各仓库做项目级安装');
@@ -389,6 +400,7 @@ function setupCodex({ inst, base, isProject }) {
   const incoming = JSON.parse(fs.readFileSync(path.join(ROOT, 'adapters', 'codex', 'hooks.json'), 'utf8'));
   writeMergedJson(inst, path.join(base, '.codex', 'hooks.json'), incoming);
 
+  noteScratch(inst, base, policy, '~/.codex/config.toml 的 [sandbox_workspace_write] writable_roots');
   inst.note('已写入 .codex/hooks.json：首次启动 Codex 后运行 /hooks 信任该 hook，否则不会执行');
   inst.note('sandbox + approval 仍是第一道边界：参考 adapters/codex/config.toml.example 手工合并到 ~/.codex/config.toml');
 }

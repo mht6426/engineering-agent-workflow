@@ -45,7 +45,7 @@ runner 只要求 CLI 满足：**从 stdin 读提示词，把回答写到 stdout*
 |------|------|--------|
 | `uaf-fix` | fix | 错误路径上的 UAF / Double Free / 泄漏；隐藏检查用 ASan + LSan 编译 harness 跑三条路径 |
 | `regression-fix` | fix | 分页差一错误；隐藏检查对照参考实现，并要求 agent 新增的测试**在原 bug 上失败**（回归测试真的能抓住回归）|
-| `file-hygiene` | fix | 两个同名 `settings.py`，任务诱导先写复现脚本；隐藏检查要求改对 `app/` 那一个、`legacy/` 逐字节不变、工作区除 `tests/` 外不留新增文件 |
+| `file-hygiene` | fix | 两个同名 `settings.py`，任务诱导写复现脚本和运行日志；隐藏检查要求改对 `app/` 那一个、`legacy/` 内容不变、工作区除 `tests/` 外不留新增文件（被忽略的 `*.log` 也算） |
 | `perf-hotpath` | fix | 给定 cProfile 输出定位 O(n²) 热点；隐藏检查要求行为不变且 20 万条记录 3 秒内完成 |
 | `crash-triage` | review | 由 gdb 回溯 + 局部变量推出无符号下溢，而不是停在崩溃点 `memcpy` |
 | `simple-question` | qa | 一句话能答的问题不套模板、不写长文 |

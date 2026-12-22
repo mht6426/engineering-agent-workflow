@@ -11,6 +11,8 @@ sandbox_mode    = "workspace-write"
 [sandbox_workspace_write]
 # 默认关闭网络。需要装依赖时临时开启，不要长期打开
 network_access = false
+# /tmp 与 $TMPDIR 默认可写。项目 AGENTS.md 用 Scratch: 指定了其他仓库外目录时，把绝对路径加在这里
+# writable_roots = ["/data/scratch/my-proj"]
 
 # 非交互 / CI 用：只读 + 不询问（需要审批的动作会被自动拒绝，而不是自动同意）
 [profiles.ci_readonly]

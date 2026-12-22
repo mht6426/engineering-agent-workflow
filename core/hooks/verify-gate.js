@@ -12,7 +12,8 @@
  * 拿不到退出码时只认命令被执行过，结果由 agent 在答复里如实报告。
  *
  * 工作区卫生：用户提交提示词时记下仓库里已有的未跟踪文件；Stop 时若多出新的未跟踪文件
- * （已被 .gitignore 忽略的不算），一并退回一次，让 agent 删掉中间文件或说明为何保留。只提醒、从不删除。
+ * 或被 .gitignore 忽略的日志 / 转储文件，一并退回一次，让 agent 删掉中间文件或说明为何保留。只提醒、从不删除。
+ * 整个被忽略的目录（build/、node_modules/ 等）与项目声明的 Scratch 目录不查。
  * 不是 git 仓库、git 不可用或超时则跳过这项检查。
  *
  * 状态按会话存在临时目录；缺会话 ID 或任何异常都放行：这是质量护栏，不是安全门禁。
@@ -81,14 +82,53 @@ function exitCode(input) {
   return null;
 }
 
-/** 仓库里未被跟踪、也未被忽略的文件（仓库相对路径）；不是 git 仓库或 git 不可用时返回 null */
+/** 从 start 向上找含 name 的目录，止于仓库根；找不到返回 null */
+function findUp(start, name) {
+  for (let dir = path.resolve(start || '.'); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, name))) return dir;
+    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return null;
+  }
+}
+
+/**
+ * 项目 AGENTS.md 里单独一行的 `Scratch: <路径>`，返回绝对路径；没声明返回 null。
+ * 注释与契约受管理块里的示例不算声明。安装器也用它渲染沙箱白名单，保证两边解析一致。
+ */
+function scratchDir(cwd) {
+  const dir = findUp(cwd, 'AGENTS.md');
+  if (!dir) return null;
+  const text = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')
+    .replace(/<!-- managed:([\w-]+):start -->[\s\S]*?<!-- managed:\1:end -->/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+  const m = text.match(/^[ \t]*(?:[-*][ \t]+)?Scratch:[ \t]*(\S.*?)[ \t]*$/im);
+  const value = m && m[1].replace(/^(["'`])(.*)\1$/, '$2');
+  return value ? path.resolve(dir, value.replace(/^~(?=$|[\\/])/, () => os.homedir())) : null;
+}
+
+const isInside = (file, dir) => {
+  const rel = path.relative(dir, file);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+
+const IGNORED_LEFTOVER = /\.(log|tmp|dump|dmp|trace)$/i;
+
+/**
+ * 可能是中间产物的文件（仓库相对路径）：未被跟踪的，加上被忽略的日志 / 转储。
+ * --ignored=matching 把整个被忽略的目录折叠成一项，不会展开 build/、node_modules/。
+ * 不是 git 仓库或 git 不可用时返回 null。
+ */
 function untrackedFiles(cwd) {
   if (!cwd) return null;
-  const r = spawnSync('git', ['-C', cwd, 'status', '--porcelain', '-z', '--untracked-files=all'], {
+  const r = spawnSync('git', ['-C', cwd, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching'], {
     encoding: 'utf8', timeout: 2500, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
   });
   if (r.error || r.status !== 0) return null;
-  return r.stdout.split('\0').filter((e) => e.startsWith('?? ')).map((e) => e.slice(3));
+  const files = r.stdout.split('\0')
+    .filter((e) => e.startsWith('?? ') || (e.startsWith('!! ') && IGNORED_LEFTOVER.test(e)))
+    .map((e) => e.slice(3));
+  const scratch = scratchDir(cwd);
+  const root = scratch && findUp(cwd, '.git');
+  return root ? files.filter((f) => !isInside(path.join(root, f), scratch)) : files;
 }
 
 function editedPaths(input) {
@@ -133,7 +173,9 @@ function handle(input) {
     const added = now ? now.filter((f) => !state.baseline.includes(f)) : [];
     if (added.length) {
       reasons.push(`本轮新增了 ${added.length} 个未被 git 跟踪的文件：${added.slice(0, 5).join(', ')}${added.length > 5 ? ' 等' : ''}。`
-        + '中间文件（复现脚本、调试输出、临时数据）请删除；用户要求的交付物保留，并在答复里列出路径与原因。');
+        + '只删除你自己创建的中间文件（复现脚本、日志、调试输出、临时数据），'
+        + `以后写到 ${scratchDir(cwd) || '平台 scratch 目录或系统临时目录'}；`
+        + '用户要求的交付物、不是你创建的文件一律保留，并在答复里列出路径与原因。');
     }
     if (!reasons.length) { fs.rmSync(file, { force: true }); return null; }
     const reason = reasons.join('\n');
@@ -168,4 +210,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { handle, isVerify, declaredCommands, exitCode, untrackedFiles, CODE_FILE };
+module.exports = { handle, isVerify, declaredCommands, exitCode, untrackedFiles, scratchDir, isInside, CODE_FILE };

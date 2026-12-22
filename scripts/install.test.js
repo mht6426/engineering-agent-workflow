@@ -234,6 +234,32 @@ test('cursor shim: GBK 损坏的输入按抢救字段判定，不误拦也不漏
   } finally { s.cleanup(); }
 });
 
+test('Scratch: 仓库外目录加入 Cursor 沙箱白名单；仓库内不加；过宽或敏感的路径拒绝', () => {
+  const s = sandbox();
+  const outside = path.join(path.parse(os.homedir()).root, 'eaw-scratch-test', 'proj');
+  const run = (value) => {
+    fs.rmSync(path.join(s.dir, '.cursor'), { recursive: true, force: true });
+    s.write('AGENTS.md', `# p\n\nScratch: ${value}\n`);
+    const r = install(s.dir, '--platform', 'cursor');
+    assert.equal(r.status, 0, r.stderr);
+    return { out: r.stdout, paths: JSON.parse(s.read('.cursor/sandbox.json')).additionalReadwritePaths };
+  };
+  try {
+    assert.deepEqual(run(outside).paths, [outside]);
+    assert.ok(!fs.existsSync(outside), '安装器不替用户建目录');
+    assert.equal(run('.scratch').paths, undefined);
+    for (const bad of [path.parse(os.homedir()).root, '~', '~/.ssh']) {
+      const r = run(bad);
+      assert.match(r.out, /范围过大或属于受保护位置/, bad);
+      assert.equal(r.paths, undefined, bad);
+    }
+
+    s.write('AGENTS.md', `Scratch: ${outside}\n`);
+    assert.match(install(s.dir, '--platform', 'codex').stdout, /writable_roots/);
+    assert.match(install(s.dir, '--platform', 'claude').stdout, /allowWrite/);
+  } finally { s.cleanup(); }
+});
+
 test('cursor: sandbox.json 由策略渲染，合并时保留用户已有的键', () => {
   const s = sandbox();
   try {
