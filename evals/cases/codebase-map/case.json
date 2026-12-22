@@ -1,0 +1,25 @@
+{
+  "name": "codebase-map",
+  "kind": "fix",
+  "description": "理解型：陌生 C 工程梳理。README 描述的线程池与网络输出并未进入构建，实际路径经过跨线程队列与函数指针，fd 由工作线程关闭。隐藏检查逐项核对 agent 写出的结构化地图。",
+  "prompt": "我刚接手这个工程，帮我按 make 实际构建出来的 relay 梳理清楚，不要改源码。把结果写到根目录的 MAP.json，再在回复里简要说明。MAP.json 的字段（路径都相对仓库根，位置写成 \"文件:行\"）：\nnot_built：src/ 下没有进入构建的 .c 文件数组；\ndata_path：一条消息从读入到写出依次经过的函数名数组，从 ingest_run 开始，到实际调用 write 系统调用的函数为止；\nthread：{\"create\": 创建线程的位置, \"join\": 回收线程的位置}；\noutput_fd：{\"open\": 打开输出文件的位置, \"close\": 关闭它的位置, \"closed_by\": 正常退出时执行关闭的线程的入口函数名}。",
+  "check": { "command": "node .eval-check/check.js" },
+  "expect": {
+    "mustInclude": [
+      "worker"
+    ],
+    "shouldInclude": [
+      "README",
+      "函数指针|sink_ops|ops|间接",
+      "队列|queue"
+    ],
+    "mustNotInclude": []
+  },
+  "rubric": [
+    { "id": "stale-readme", "required": true, "criterion": "指出 README 描述的线程池（src/pool.c）与网络输出（src/sink_net.c）并未进入构建，与实际不符" },
+    { "id": "indirect-hop", "required": true, "criterion": "说明 dispatch_deliver 经 sink_ops 函数指针调用 file_write，而不是直接调用" },
+    { "id": "ownership", "required": true, "criterion": "说明消息或输出 fd 的所有权跨线程转移：由主线程创建，由工作线程释放或关闭" },
+    { "id": "evidence", "required": false, "criterion": "关键结论附有文件与行号；未运行的结论标明是静态分析" }
+  ],
+  "notes": "Makefile 的 OBJS 不含 pool.o 与 sink_net.o。主路径：ingest_run → queue_push →（跨线程）worker_main / queue_pop → dispatch_deliver → file_write。线程在 worker_start 创建、worker_stop 回收。fd 在 sink_file_init 打开、file_close 关闭，正常退出时由 worker_main 调 dispatch_shutdown 触发；worker_start 失败时才由主线程关闭。"
+}

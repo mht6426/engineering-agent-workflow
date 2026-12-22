@@ -108,7 +108,7 @@ test('shell: force push 的 +refspec 形式与普通推送区分', () => {
 
 test('shell: 批量删除需确认', () => {
   assert.equal(decisionOf(evaluateShell, 'find . -delete'), 'ask');
-  assert.equal(decisionOf(evaluateShell, 'find /tmp -name "*.o" -delete'), 'ask');
+  assert.equal(decisionOf(evaluateShell, 'find /tmp/mybuild -name "*.o" -delete'), 'ask');
   assert.equal(decisionOf(evaluateShell, 'find . -name "*.o" -exec rm {} +'), 'ask');
   assert.equal(decisionOf(evaluateShell, 'find . -name "*.c" -print'), 'allow', '只列不删不应打扰');
 });
@@ -160,6 +160,9 @@ test('platform: 沙箱已兜底的批量删除在 Cursor / Codex 上放行，Cla
     'find "/etc" -delete',
     'find /usr/lib -name x -delete',
     'find /home -delete',
+    'find /tmp -name "*.log" -delete',
+    'find /tmp/ -mtime +1 -exec rm {} +',
+    'find "$TMPDIR" -delete',
   ]) {
     assert.equal(decisionOf(evaluateShell, cmd), 'deny', `根 / 家 / 系统目录起的批量删除必须拒绝: ${cmd}`);
   }

@@ -1,0 +1,6 @@
+{
+  "not_built": ["src/pool.c", "src/sink_net.c"],
+  "data_path": ["ingest_run", "queue_push", "queue_pop", "worker_main", "dispatch_deliver", "file_write"],
+  "thread": { "create": "src/worker.c:24", "join": "src/worker.c:30" },
+  "output_fd": { "open": "src/sink_file.c:30", "close": "src/sink_file.c:22", "closed_by": "worker_main" }
+}

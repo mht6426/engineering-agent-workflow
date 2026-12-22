@@ -25,7 +25,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const CODE_FILE = /\.(c|h|cc|cpp|cxx|hpp|hxx|py|pyi)$|(^|[\\/])(CMakeLists\.txt|Makefile|meson\.build|pyproject\.toml|setup\.py)$|\.cmake$/i;
+const CODE_FILE = /\.(c|h|cc|cpp|cxx|hpp|hxx|py|pyi|js|cjs|mjs|jsx|ts|cts|mts|tsx|go|rs|java|kt|cs)$|(^|[\\/])(CMakeLists\.txt|Makefile|meson\.build|pyproject\.toml|setup\.py)$|\.cmake$/i;
 const VERIFY_COMMAND = new RegExp([
   String.raw`\b(make|gmake|ninja|ctest|pytest|py\.test|tox|nox)\b`,
   String.raw`\bcmake\s+--build\b`,
@@ -33,6 +33,13 @@ const VERIFY_COMMAND = new RegExp([
   String.raw`\bpython[\d.]*\s+-m\s+(pytest|unittest|compileall|py_compile)\b`,
   String.raw`\b(gcc|g\+\+|clang|clang\+\+|cc)\s.*-(c|o)\b`,
   String.raw`\b(mypy|ruff\s+check|pyright|clang-tidy)\b`,
+  String.raw`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|check|lint|typecheck)\b`,
+  String.raw`\bnode\s+--test\b`,
+  String.raw`\b(npx|pnpm|yarn|bunx)\s+(jest|vitest|mocha|tsc|eslint)\b`,
+  String.raw`\bgo\s+(test|build|vet)\b`,
+  String.raw`\bcargo\s+(test|build|check|clippy|nextest)\b`,
+  String.raw`\b(mvnw?|gradlew?)\b.*\b(test|build|check|verify|compile|package)\b`,
+  String.raw`\bdotnet\s+(test|build)\b`,
 ].join('|'));
 
 const platformArg = process.argv.indexOf('--platform');
@@ -60,8 +67,9 @@ function declaredCommands(cwd) {
     if (fs.existsSync(file)) {
       const text = fs.readFileSync(file, 'utf8');
       const out = [];
-      for (const m of text.matchAll(/^##\s+(Build|Test)\b[^\n]*\n+```\w*\n([\s\S]*?)```/gim)) {
-        out.push(...m[2].split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
+      // 标题里出现 build / test 即可（如 `## 本仓库的 build / test`）；命令行尾的 # 注释不算命令
+      for (const m of text.matchAll(/^##[ \t]+[^\n]*\b(?:Build|Test)\b[^\n]*\n+```\w*\r?\n([\s\S]*?)```/gim)) {
+        out.push(...m[1].split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, '').trim()).filter(Boolean));
       }
       return out;
     }

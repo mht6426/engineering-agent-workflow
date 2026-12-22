@@ -64,9 +64,9 @@ function listSubagents() {
 
 /**
  * Subagent 按平台渲染。源 frontmatter 是各平台字段的并集：
- * Claude Code 用 tools 限定工具；Cursor 不认 tools，留着只会让人误以为它生效，所以去掉。
+ * Claude Code 用 tools 限定工具，Cursor 用 readonly 限制写入；对方不认的字段留着只会让人误以为它生效，所以去掉。
  */
-const SUBAGENT_DROP = { cursor: ['tools'], claude: [] };
+const SUBAGENT_DROP = { cursor: ['tools'], claude: ['readonly'] };
 function renderSubagent(text, platform) {
   const drop = SUBAGENT_DROP[platform] || [];
   return text.replace(/^---\r?\n([\s\S]*?)\r?\n---/, (all, body) => {

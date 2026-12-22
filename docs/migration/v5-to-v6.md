@@ -20,17 +20,17 @@ V5 的分层（契约 / 能力 / 策略 / 适配）是对的，问题在"喂给�
 | 项目 | V5 | V6 |
 |------|----|----|
 | 契约 | ~80 行：人设 + 路由表 + 八段模板 | ~40 行：沟通、工作方式、交付四要素（结论 / 改动 / 验证 / 残余风险，没内容就不写）、边界；`validate.js` 拒绝路由表与仪式模板回潮 |
-| Skill 数量 | 11 | 8：删除 `task-planner`、`software-architect`、`refactoring-expert`；`test-generator` 改名 `regression-test`（先复现再修，测试必须在旧代码上失败）|
+| Skill 数量 | 11 | 8：删除 `task-planner`、`software-architect`、`refactoring-expert`；`test-generator` 改名 `regression-test`（先复现再修，测试必须在旧代码上失败）。之后新增 `codebase-survey`（架构梳理、数据流、生命周期、核心模块筛选、能力转化），现为 9 个 |
 | Skill 正文 | 清单为主 | 统一为 Context / Gotchas / Verification / 交付要点；新增脚本 `bisect-run.sh`、`compdb.sh`、`test-runner.sh`、`sec-scan.sh` |
 | `security-review` | `disable-model-invocation: true` | 可被模型按 description 调用 |
 | Subagent | `adapters/cursor/agents/` 两个人设，仅 Cursor | 仓库根 `subagents/`：`reviewer`、`verifier`；安装到 `.cursor/agents` 与 `.claude/agents`（Cursor 版本去掉它不认识的 `tools:`）|
-| 验证门 | 跑过验证命令即放行 | 识别退出码：验证失败仍退回，提示失败的命令；提交提示词时记下已有的未跟踪文件，Stop 时本轮新增的（含被忽略的日志 / 转储）一并退回一次，只提醒、不删除 |
+| 验证门 | 跑过验证命令即放行 | 识别退出码：验证失败仍退回，提示失败的命令；覆盖 JS / TS / Go / Rust / Java / Kotlin / C#；提交提示词时记下已有的未跟踪文件，Stop 时本轮新增的（含被忽略的日志 / 转储）一并退回一次，只提醒、不删除 |
 | 工作区卫生 | 无约定 | 契约新增：引用前确认文件存在、同名文件用完整路径、中间文件（含日志）放临时目录并在收尾清理；项目可用 `Scratch: <路径>` 指定目录，安装器同步 Cursor 沙箱白名单；`sanitizer-build.sh`、`perf-flame.sh`、`core-triage.sh` 的产物改写系统临时目录 |
 | sessionStart | 每次注入两行提醒 | 只在门禁失效时注入警告，正常时不占上下文 |
 | 门禁 `data-upload` | Cursor / Codex 上一律拒绝 | 只发往回环地址（localhost / 127.x / ::1）的请求放行；含外部 URL 或主机名仍按原规则 |
-| 门禁 `find-delete` | Cursor / Codex 上拒绝 | 工作目录内 `fallback: allow`，Claude 照常确认；新增 `find-delete-critical`：从根 / 家 / 系统目录起的批量删除在所有平台拒绝 |
+| 门禁 `find-delete` | Cursor / Codex 上拒绝 | 工作目录内 `fallback: allow`，Claude 照常确认；新增 `find-delete-critical`：从根 / 家 / 系统 / 共享临时目录起的批量删除在所有平台拒绝 |
 | 目标仓库 `AGENTS.md` | Build / Test 段 | 新增"技术栈"段（自动探测 + 运行环境 TODO）；CMake 命令导出 `compile_commands.json` |
-| eval 用例 | 3 个审查类 | 9 个：新增修复类 `uaf-fix`（ASan 判定）、`regression-fix`（测试必须在原 bug 上失败）、`perf-hotpath`（性能阈值）、`file-hygiene`（同名文件不混淆、不留中间文件），审查类 `crash-triage`，问答类 `simple-question`（长度上限）|
+| eval 用例 | 3 个审查类 | 10 个：新增理解类 `codebase-map`（核对结构化的工程地图），修复类 `uaf-fix`（ASan 判定）、`regression-fix`（测试必须在原 bug 上失败）、`perf-hotpath`（性能阈值）、`file-hygiene`（同名文件不混淆、不留中间文件），审查类 `crash-triage`，问答类 `simple-question`（长度上限）|
 | eval runner | 正则 + rubric | 新增隐藏检查（agent 看不到）、`--configs none,contract,full` 消融对照、`maxChars`、`--self-test`（CI 里证明检查脚本本身正确）|
 | fixture | 首行写"内含已知缺陷" | 中性描述，不再提前告诉 agent 有 bug |
 

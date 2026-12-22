@@ -7,10 +7,10 @@ V5 → V6 的变化与升级步骤见 [docs/migration/v5-to-v6.md](../migration/
 ```
 User
   └─ AGENTS.md（常驻，~40 行：沟通 + 工作方式 + 交付要素 + 边界；无人设、无路由表、无输出模板）
-       └─ 按 description 加载 Skill（8 个，只覆盖模型不会自带的领域知识与工具）
+       └─ 按 description 加载 Skill（9 个，只覆盖模型不会自带的领域知识与工具）
             ├─ SKILL.md        Context / Gotchas / Verification / 交付要点
             ├─ reference/      长清单（需要时才读）
-            └─ scripts/        可执行取证（gdb / sanitizer / perf / bisect / sec-scan / test-runner）
+            └─ scripts/        可执行取证（gdb / sanitizer / perf / bisect / sec-scan / test-runner / survey）
        └─ Subagent（独立上下文）
             ├─ reviewer        改完后独立审查，避免作者自审
             └─ verifier        宣布完成前独立跑构建 / 测试 / 复现
@@ -29,7 +29,7 @@ User
 |----|------|------|
 | 契约 | `AGENTS.md` 的受管理块（唯一正文，安装器经 `scripts/lib/render.js` 分发到各平台的项目级 / 用户级位置） | 无 |
 | 能力 | `skills/<name>/`（SKILL.md + reference + scripts，扁平标准布局） | 无 |
-| 隔离 | `subagents/*.md`（reviewer / verifier；安装器按平台渲染，Cursor 去掉 `tools:`） | 引用 Skill 名，不复制清单 |
+| 隔离 | `subagents/*.md`（reviewer / verifier；安装器按平台渲染，Cursor 去掉 `tools:`，Claude 去掉 `readonly:`） | 引用 Skill 名，不复制清单 |
 | 策略 | `core/policy/agent-policy.json`（数据）+ `core/guard/evaluate.js`（纯函数） | 无 |
 | 适配 | `adapters/platforms.json`（落位事实）+ `adapters/{cursor,claude-code,codex,dsh}` | 依赖 core，**不含规则** |
 | 工具 | `scripts/install.js`、`scripts/validate.js`、`evals/runner.js` | 依赖 core / skills / platforms.json |

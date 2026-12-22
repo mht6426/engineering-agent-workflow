@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { scratchDir } = require('./verify-gate.js');
+const { scratchDir, isVerify, declaredCommands, CODE_FILE } = require('./verify-gate.js');
 
 const GATE = path.join(__dirname, 'verify-gate.js');
 
@@ -68,6 +68,23 @@ test('只改文档不触发；AGENTS.md 声明的命令算验证且出现在提�
     s.send({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/x.cpp' } });
     s.send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: './run_tests.sh --fast' } });
     assert.equal(s.send({ hook_event_name: 'Stop' }), null);
+  } finally { s.cleanup(); }
+});
+
+test('其它语言的改动同样要求验证，并认得各自的构建 / 测试命令', () => {
+  for (const f of ['a.ts', 'a.mjs', 'a.go', 'a.rs', 'A.java']) assert.ok(CODE_FILE.test(f), f);
+  for (const f of ['a.json', 'a.md', 'a.html']) assert.ok(!CODE_FILE.test(f), f);
+  for (const c of ['npm test', 'pnpm run build', 'node --test x.test.js', 'npx tsc --noEmit', 'go test ./...', 'cargo clippy', './gradlew test', 'mvn -q verify', 'dotnet test']) {
+    assert.ok(isVerify(c, []), c);
+  }
+  for (const c of ['npm install', 'node app.js', 'go mod tidy', 'cargo add x', 'git diff']) assert.ok(!isVerify(c, []), c);
+});
+
+test('声明的命令：标题含 build / test 即可识别，去掉行尾注释', () => {
+  const s = session('claude');
+  try {
+    fs.writeFileSync(path.join(s.repo, 'AGENTS.md'), '## 本仓库的 build / test\n\n```bash\nnpm test # 单测\n# 整行注释\nnode scripts/validate.js   # 结构\n```\n');
+    assert.deepEqual(declaredCommands(s.repo), ['npm test', 'node scripts/validate.js']);
   } finally { s.cleanup(); }
 });
 

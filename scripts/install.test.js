@@ -587,6 +587,8 @@ test('subagent: cursor / claude 项目级落位，cursor 版本去掉它不认�
         const text = s.read(`${dir}/${f}`);
         assert.match(text, /^---\n(?:[\s\S]*?\n)?name: [\w-]+\n[\s\S]*?description: /);
         assert.equal(/\ntools:/.test(text), keepsTools, `${platform}/${f} 的 tools 字段`);
+        // reviewer 只读；verifier 要构建，不能只读。readonly 只有 Cursor 认
+        assert.equal(/\nreadonly: true\n/.test(text), platform === 'cursor' && f === 'reviewer.md', `${platform}/${f} 的 readonly 字段`);
       }
     } finally { s.cleanup(); }
   }

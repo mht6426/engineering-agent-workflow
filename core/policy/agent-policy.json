@@ -39,9 +39,9 @@
       },
       {
         "id": "find-delete-critical",
-        "pattern": "\\bfind\\s+(?:-[HLP]\\s+)*['\"]?(?:/|~|\\$\\{?HOME\\}?|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys)|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root)/\\S*?)['\"/]*(?=\\s|$)",
+        "pattern": "\\bfind\\s+(?:-[HLP]\\s+)*['\"]?(?:/|~|\\$\\{?(?:HOME|TMPDIR)\\}?|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root|home|dev|proc|sys|tmp)|/(?:usr|etc|var|bin|sbin|lib|lib64|boot|opt|srv|root)/\\S*?)['\"/]*(?=\\s|$)",
         "and": ["\\s-delete\\b|-exec\\s+rm\\b"],
-        "message": "禁止从根目录 / 家目录 / 系统目录起批量 find 删除"
+        "message": "禁止从根目录 / 家目录 / 系统目录 / 共享临时目录起批量 find 删除；临时文件请指定到自己的子目录"
       },
       {
         "id": "recursive-perm-change-root",

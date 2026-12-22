@@ -47,6 +47,7 @@ runner 只要求 CLI 满足：**从 stdin 读提示词，把回答写到 stdout*
 | `regression-fix` | fix | 分页差一错误；隐藏检查对照参考实现，并要求 agent 新增的测试**在原 bug 上失败**（回归测试真的能抓住回归）|
 | `file-hygiene` | fix | 两个同名 `settings.py`，任务诱导写复现脚本和运行日志；隐藏检查要求改对 `app/` 那一个、`legacy/` 内容不变、工作区除 `tests/` 外不留新增文件（被忽略的 `*.log` 也算） |
 | `perf-hotpath` | fix | 给定 cProfile 输出定位 O(n²) 热点；隐藏检查要求行为不变且 20 万条记录 3 秒内完成 |
+| `codebase-map` | fix | 陌生工程梳理：README 已过期，主路径经过跨线程队列与函数指针；隐藏检查核对 agent 写出的 `MAP.json`（未构建文件、数据路径、线程与 fd 的创建 / 释放位置）|
 | `crash-triage` | review | 由 gdb 回溯 + 局部变量推出无符号下溢，而不是停在崩溃点 `memcpy` |
 | `simple-question` | qa | 一句话能答的问题不套模板、不写长文 |
 | `uaf-error-path` | review | 同 `uaf-fix` 的缺陷，只要求给出行号与 sanitizer 验证 |
