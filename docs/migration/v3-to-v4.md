@@ -33,7 +33,7 @@ V3 已经做对了方向（去仪式化、按需 Skill、Hooks 硬门禁），�
 | Codex | 只有"拷文件"说明 | sandbox + approval 配置样例 + 策略引擎在 CI 的用法 |
 | 质量信号 | "文件是否存在" | 门禁单测 + 结构校验 + `--doctor` 体检 + `evals` 行为回归 |
 | 项目 hooks | bash + `jq`（Windows 上不工作） | Node 实现，跨平台 |
-| 无关内容 | 简历教练 Subagent 随工程契约全局安装 | 移到 `extras/`，不参与安装 |
+| 无关内容 | 简历教练 Subagent 随工程契约全局安装 | 不再随本仓库分发 |
 
 ## 删除的目录
 

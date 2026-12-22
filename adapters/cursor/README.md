@@ -85,8 +85,6 @@ Cursor 修复后，从 `platforms.cursor.askUnenforced` 删掉 `shell` 即可恢
 V5 的"C/C++ 专家""Python 专家"人设 Subagent 已退役：领域知识由 Skill 按需加载，
 人设只会和主 agent 重复。重装时加 `--prune` 清理，`--doctor` 会提示残留。
 
-简历/面试类 Subagent 在 `extras/`，不随本适配层安装。
-
 ## 必须手工做的一件事
 
 Cursor 设置里的 **User Rules** 存在应用数据库中，脚本读不到也改不了。

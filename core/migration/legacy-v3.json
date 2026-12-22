@@ -17,7 +17,7 @@
     { "path": "AGENTS.md", "type": "file", "why": "V3 拷到用户目录的参考副本；契约应留在各仓库自己的 AGENTS.md" }
   ],
   "keep": [
-    { "path": "agents/linux-c-resume-coach.md", "why": "与工程无关但你在用；备份在 extras/，如需移除请手工删" },
+    { "path": "agents/linux-c-resume-coach.md", "why": "与工程无关；安装器不删，如需移除请手工删" },
     { "path": "mcp.json", "why": "含凭据，脚本不改写；由 --doctor 体检后人工处理" },
     { "path": "skills-cursor", "why": "Cursor 内置 Skills，不属于本仓库" },
     { "path": "plugins", "why": "Cursor 插件目录" }

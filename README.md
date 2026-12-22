@@ -32,7 +32,6 @@ adapters/
 evals/                 行为回归用例（审查 / 修复 / 问答）+ 隐藏检查 + 可插拔 CLI runner
 templates/             目标工程的 AGENTS.md 骨架（受管理块为空，安装时填入契约）
 scripts/               install.js（跨平台安装）/ validate.js（结构校验 + 本机体检）/ lib/render.js（两者共用的渲染）
-extras/                与工程无关的个人配置，不参与安装
 ```
 
 ## 安装
